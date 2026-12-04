@@ -26,3 +26,11 @@ One section per delivery, newest last.
 - Use an AppKit window to show the two Click buttons and capture shortcuts from the local keyboard. Store key codes and modifier flags per controller in UserDefaults, retain the default arrows (including the CLI swap option), and stop a held repeat when its controller's assignments are edited.
 - Extend `handybar --self-test` to cover preference round trips, controller isolation, modifier labels, and default restoration.
 - Record the Ride diagnostic findings in `docs/protocol.md`. A Ride pair will require two Bluetooth connections and verification of its GATT characteristics. The observed analog values do not yet establish physical direction.
+
+## h4 — Keyboard output, live preview and Click gestures (2026-12-04)
+- Send generated shortcuts to the frontmost app without looking up an app by name. Remove the named-app option and retain `--frontmost` for existing launch commands. App-specific presets are deferred.
+- Add a persistent keyboard output toggle in the menu bar, enabled by default. Turning output off leaves Bluetooth and the preview active, cancels pending gestures and repeats, and does not replay inputs on re-enable.
+- Show live button states, the last recognized gesture and its resolved shortcut in Controllers. While that window has focus, recognize gestures for the preview without injecting keys into the settings controls.
+- Recognize taps on release and holds after 300 ms. Button overlap before a single hold fires promotes the pending press to a two-button gesture. Time a chord hold from the start of overlap and suppress individual actions until both buttons have been released.
+- Save all six assignments per Click, preserving existing tap preferences. Custom holds and chords fire once. With no custom single hold, use its tap assignment and retain repeat support. Both chord slots start unassigned.
+- Extend the self-test with gesture timing, chord exclusivity, reset behavior, and output and shortcut persistence.

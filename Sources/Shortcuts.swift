@@ -55,21 +55,27 @@ final class ControllerPreferences {
         self.defaults = defaults
     }
 
+    var outputEnabled: Bool {
+        get { defaults.object(forKey: "outputEnabled") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "outputEnabled") }
+    }
+
     var preferred: UUID? {
         get { defaults.string(forKey: "preferredController").flatMap(UUID.init(uuidString:)) }
         set { defaults.set(newValue?.uuidString, forKey: "preferredController") }
     }
 
-    func shortcut(for button: ClickButton, controller: UUID, swap: Bool) -> Shortcut {
+    func shortcut(for button: ClickGesture, controller: UUID, swap: Bool) -> Shortcut? {
         let key = storageKey(button, controller)
         if let data = defaults.data(forKey: key),
            let shortcut = try? JSONDecoder().decode(Shortcut.self, from: data) {
             return shortcut
         }
+        guard button == .plus || button == .minus else { return nil }
         return .arrow(up: (button == .plus) != swap)
     }
 
-    func setShortcut(_ shortcut: Shortcut?, for button: ClickButton, controller: UUID) {
+    func setShortcut(_ shortcut: Shortcut?, for button: ClickGesture, controller: UUID) {
         let key = storageKey(button, controller)
         if let shortcut = shortcut, let data = try? JSONEncoder().encode(shortcut) {
             defaults.set(data, forKey: key)
@@ -78,7 +84,7 @@ final class ControllerPreferences {
         }
     }
 
-    private func storageKey(_ button: ClickButton, _ controller: UUID) -> String {
+    private func storageKey(_ button: ClickGesture, _ controller: UUID) -> String {
         "shortcut.\(controller.uuidString).\(button.rawValue)"
     }
 }

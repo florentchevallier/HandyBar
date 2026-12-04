@@ -1,5 +1,5 @@
 // HandyBar (handybar): turns the two Zwift Click buttons into keyboard shortcuts.
-// The default assignments are "+" for Up and "−" for Down. A held button repeats the shortcut.
+// The default tap assignments are "+" for Up and "−" for Down.
 // Build and use: see README.md at the root of the repository.
 
 import Foundation
@@ -11,7 +11,6 @@ import ApplicationServices
 // MARK: - Options
 
 struct Options {
-    var app: String? = "Pedal Mania"   // nil = the frontmost app
     var repeatOn = true
     var repeatDelay = 0.4               // seconds before the first repeat
     var repeatEvery = 0.3               // seconds between repeats
@@ -20,11 +19,10 @@ struct Options {
 
 let usage = """
 Usage: handybar [options]
-  --app NAME          send the keys to this app (default: "Pedal Mania")
-  --frontmost         send the keys to whatever app is in front instead
-  --repeat-delay MS   wait before repeating a held button (default 400)
+  --frontmost         send keys to the frontmost app (the default)
+  --repeat-delay MS   wait before repeating an unmapped single hold (default 400)
   --repeat-every MS   time between repeats (default 300)
-  --no-repeat         one key per press, even when held
+  --no-repeat         disable repeat for unmapped single holds
   --swap              reverse the default arrows for unassigned buttons
   --self-test         run the self-test and exit
   --help              show this help
@@ -42,11 +40,7 @@ func parseOptions(_ args: [String]) -> Options {
     }
     while i < args.count {
         switch args[i] {
-        case "--app":
-            i += 1
-            guard i < args.count else { print("--app needs a name.\n\n\(usage)"); exit(2) }
-            o.app = args[i]
-        case "--frontmost": o.app = nil
+        case "--frontmost": break
         case "--repeat-delay": o.repeatDelay = number("--repeat-delay")
         case "--repeat-every": o.repeatEvery = number("--repeat-every")
         case "--no-repeat": o.repeatOn = false
@@ -69,30 +63,9 @@ func say(_ text: String) {
 let keyHold = 0.04   // seconds between key down and key up, so a game reading the keys once per frame sees it
 
 final class KeySender {
-    let app: String?
-    private var warnedMissing = false
-
-    init(app: String?) { self.app = app }
-
-    private func targetPid() -> pid_t? {
-        guard let app = app else { return nil }
-        return NSWorkspace.shared.runningApplications
-            .first { $0.localizedName?.caseInsensitiveCompare(app) == .orderedSame }?
-            .processIdentifier
-    }
-
     func tap(_ shortcut: Shortcut) {
-        if app == nil, NSApp.keyWindow is ControllerWindow { return }
-        var pid: pid_t? = nil
-        if app != nil {
-            pid = targetPid()
-            if pid == nil {
-                if !warnedMissing { say("\(app!) is not running: key not sent."); warnedMissing = true }
-                return
-            }
-            warnedMissing = false
-        }
-        let target = pid
+        // Keep generated keys out of the shortcut recorder and settings controls.
+        if NSApp.isActive, NSApp.keyWindow is ControllerWindow { return }
         let source = CGEventSource(stateID: .hidSystemState)
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: shortcut.code, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: shortcut.code, keyDown: false) else { return }
@@ -101,9 +74,8 @@ final class KeySender {
             down.flags = flags
             up.flags = flags
         }
-        func post(_ e: CGEvent) { if let target = target { e.postToPid(target) } else { e.post(tap: .cghidEventTap) } }
-        post(down)
-        DispatchQueue.main.asyncAfter(deadline: .now() + keyHold) { post(up) }
+        down.post(tap: .cghidEventTap)
+        DispatchQueue.main.asyncAfter(deadline: .now() + keyHold) { up.post(tap: .cghidEventTap) }
     }
 }
 
@@ -120,9 +92,12 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var switching = false
     private let preferences: ControllerPreferences
     private let onControllersChange: ([ControllerChoice], UUID?, ConnectionStatus) -> Void
-    private var tracker = ButtonTracker()
-    private var repeats: [ClickButton: Timer] = [:]
-    private var lastPacket = Date()
+    private var tracker = ClickGestureTracker()
+    private var held: HeldButtons = .none
+    private var gestureTimer: Timer?
+    private var repeatTimer: Timer?
+    private var lastButtonPacket: TimeInterval = 0
+    var onPreview: ((HeldButtons, String?) -> Void)?
     private var watchdog: Timer?
     private var connectTimeout: Timer?
     private var battery: Int?
@@ -148,45 +123,101 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         self.preferences = preferences
         self.onControllersChange = onControllersChange
         self.onStatusChange = onStatusChange
-        self.keys = KeySender(app: options.app)
+        self.keys = KeySender()
         super.init()
         central = CBCentralManager(delegate: self, queue: nil)
-        // A held button must not repeat forever if the Click goes silent.
+        // A silent controller must not leave the preview or repeats stuck.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            guard let self = self, !self.repeats.isEmpty, Date().timeIntervalSince(self.lastPacket) > 1 else { return }
-            say("Click silent: repeat stopped.")
-            self.stopRepeats(); self.tracker.reset()
+            guard let self = self, self.held != .none,
+                  ProcessInfo.processInfo.systemUptime - self.lastButtonPacket > 1 else { return }
+            self.resetInput()
         }
     }
 
-    // Keys
-    private func pressed(_ button: ClickButton) {
-        guard let id = click?.identifier else { return }
-        let shortcut = preferences.shortcut(for: button, controller: id, swap: options.swap)
-        keys.tap(shortcut)
-        guard options.repeatOn else { return }
-        repeats[button]?.invalidate()
-        repeats[button] = Timer.scheduledTimer(withTimeInterval: options.repeatDelay, repeats: false) { [weak self] _ in
+    private func receiveButtons(_ buttons: HeldButtons) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let changed = buttons != held
+        lastButtonPacket = now
+        if changed {
+            repeatTimer?.invalidate()
+            held = buttons
+            onPreview?(held, nil)
+        }
+        let gesture = tracker.update(buttons, at: now)
+        if let gesture = gesture { perform(gesture) }
+        if changed || gesture != nil { scheduleHold() }
+    }
+
+    private func scheduleHold() {
+        gestureTimer?.invalidate()
+        guard let deadline = tracker.deadline else { return }
+        let delay = max(0.001, deadline - ProcessInfo.processInfo.systemUptime)
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             guard let self = self else { return }
-            self.keys.tap(shortcut)
-            self.repeats[button] = Timer.scheduledTimer(withTimeInterval: self.options.repeatEvery, repeats: true) { [weak self] _ in
-                self?.keys.tap(shortcut)
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - self.lastButtonPacket <= 1 else {
+                self.resetInput()
+                return
+            }
+            if let gesture = self.tracker.advance(to: now) { self.perform(gesture) }
+            self.scheduleHold()
+        }
+        gestureTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func perform(_ gesture: ClickGesture) {
+        guard let id = click?.identifier else { return }
+        let shortcut = preferences.shortcut(for: gesture, controller: id, swap: options.swap)
+        let fallback = gesture.singleTapFallback
+        let action = shortcut ?? fallback.flatMap {
+            preferences.shortcut(for: $0, controller: id, swap: options.swap)
+        }
+        onPreview?(held, "\(gesture.title) → \(action?.title ?? "Unassigned")")
+        guard preferences.outputEnabled, let action = action else { return }
+        keys.tap(action)
+
+        // Preserve repeating for a single hold without a custom hold action.
+        guard shortcut == nil, let tap = fallback, options.repeatOn,
+              held == (tap == .plus ? .plus : .minus) else { return }
+        let delay = max(0.05, options.repeatDelay - ClickGestureTracker.holdDuration)
+        repeatTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self = self, self.repeatIsCurrent else { return }
+            self.keys.tap(action)
+            self.repeatTimer = Timer.scheduledTimer(withTimeInterval: self.options.repeatEvery, repeats: true) { [weak self] timer in
+                guard let self = self, self.repeatIsCurrent else {
+                    timer.invalidate()
+                    return
+                }
+                self.keys.tap(action)
             }
         }
     }
 
+    private var repeatIsCurrent: Bool {
+        preferences.outputEnabled && ProcessInfo.processInfo.systemUptime - lastButtonPacket <= 1
+    }
+
     func shortcutsDidChange(for controller: UUID) {
-        if click?.identifier == controller { stopRepeats() }
+        if click?.identifier == controller { cancelGesture() }
     }
 
-    private func released(_ button: ClickButton) {
-        repeats[button]?.invalidate()
-        repeats[button] = nil
+    func setOutputEnabled(_ enabled: Bool) {
+        preferences.outputEnabled = enabled
+        cancelGesture()
     }
 
-    private func stopRepeats() {
-        repeats.values.forEach { $0.invalidate() }
-        repeats.removeAll()
+    private func cancelGesture() {
+        repeatTimer?.invalidate()
+        gestureTimer?.invalidate()
+        tracker.reset(waitForRelease: held != .none)
+    }
+
+    private func resetInput() {
+        cancelGesture()
+        tracker.reset()
+        held = .none
+        onPreview?(held, nil)
     }
 
     // Scan / connect
@@ -223,7 +254,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         preferences.preferred = id
         if let current = click {
             queuedSelection = id
-            stopRepeats()
+            resetInput()
             connectTimeout?.invalidate()
             status = .connecting
             publishControllers()
@@ -239,7 +270,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func stop() {
         guard !stopping else { return }
         stopping = true
-        stopRepeats()
+        resetInput()
         connectTimeout?.invalidate()
         watchdog?.invalidate()
         if central.state == .poweredOn {
@@ -344,8 +375,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func resetController() {
         connectTimeout?.invalidate()
-        stopRepeats()
-        tracker.reset()
+        resetInput()
         click = nil
         battery = nil
         switching = false
@@ -384,7 +414,6 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let type: CBCharacteristicWriteType =
             (write.properties.contains(.writeWithoutResponse) && !write.properties.contains(.write)) ? .withoutResponse : .withResponse
         peripheral.writeValue(Data(rideOn), for: write, type: type)
-        lastPacket = Date()
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -398,23 +427,15 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard !stopping, !switching, peripheral === click else { return }
         guard error == nil, characteristic.uuid == notifyID, let data = characteristic.value else { return }
-        lastPacket = Date()
         let message = parseClick([UInt8](data))
         if status.confirmsConnection(with: message) {
             connectTimeout?.invalidate()
             status = .connected
-            let plus = preferences.shortcut(for: .plus, controller: peripheral.identifier, swap: options.swap)
-            let minus = preferences.shortcut(for: .minus, controller: peripheral.identifier, swap: options.swap)
-            say("Click connected. + → \(plus.title), − → \(minus.title), to \(options.app ?? "the frontmost app").")
+            say("Click connected.")
         }
         switch message {
         case let .buttons(plus, minus):
-            for event in tracker.update(plus: plus, minus: minus) {
-                switch event {
-                case .pressed(let b): pressed(b)
-                case .released(let b): released(b)
-                }
-            }
+            receiveButtons(HeldButtons(plus: plus, minus: minus))
         case .battery(let level):
             if level != battery { battery = level; say("Click battery: \(level) %") }
         case .other:
@@ -438,11 +459,16 @@ if !AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary) {
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 say("Use Controllers… in the HandyBar menu to choose a Click and edit shortcuts.")
-let statusMenu = StatusMenu(onQuit: requestQuit)
 let preferences = ControllerPreferences()
+let statusMenu = StatusMenu(outputEnabled: preferences.outputEnabled, onQuit: requestQuit)
 let controllerWindow = ControllerWindow(preferences: preferences, swap: options.swap)
 let bridge = Bridge(options: options, preferences: preferences, onStatusChange: statusMenu.update,
                     onControllersChange: controllerWindow.update)
+bridge.onPreview = controllerWindow.updatePreview
+statusMenu.onOutput = { enabled in
+    bridge.setOutputEnabled(enabled)
+    controllerWindow.updateOutput(enabled)
+}
 controllerWindow.onConnect = bridge.selectController
 controllerWindow.onEdit = bridge.shortcutsDidChange
 controllerWindow.onClose = { bridge.setPickerOpen(false) }

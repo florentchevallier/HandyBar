@@ -20,9 +20,11 @@ Choose a Click and edit its keyboard shortcuts in **Controllers…** from the me
 
 ## What it does now
 
-- Each Click has its own saved shortcuts. By default "+" sends Up and "−" sends Down (`--swap` reverses the defaults).
-- A held button repeats the key: first repeat after 400 ms, then every 300 ms.
-- By default the keys go to the app named "Pedal Mania", even when its window is not in front. `--app "Name"` picks another app, `--frontmost` sends them to whatever app is in front.
+- Use **Keyboard Output: On/Off** in the menu bar to send shortcuts to the frontmost app or pause keyboard output. HandyBar remembers your choice and stays connected while output is off.
+- In **Controllers…**, watch the two button states and the last recognized gesture and shortcut. The focused settings window previews gestures without injecting keys into its controls.
+- Each Click has six shortcut slots: tap and hold for each button, plus tap and hold for both together. By default "+" tap sends Up and "−" tap sends Down (`--swap` reverses the defaults). Both-button gestures start unassigned.
+- A tap fires on release. A hold fires at 300 ms. Press the second button before the first hold fires to start a combined gesture. The 300 ms timer for a combined hold starts once both buttons are down. One combined gesture consumes both presses.
+- An unassigned single hold uses its tap shortcut and repeats it by default. An assigned hold sends its own shortcut once.
 
 ## Build
 
@@ -37,10 +39,11 @@ This compiles `handybar` at the root of the repository (ignored by git) and runs
 ## Use
 
 1. Make sure no other app is connected to the controller: it accepts only one connection.
-2. Start your cycling app, then in Terminal: `./handybar`
+2. In Terminal, run `./handybar`.
 3. Press a button on the Click to wake it. Open **Controllers…**, select your Click and click **Connect**. If two appear under the same name, wake just the one you want first. The suffix distinguishes their Bluetooth identifiers. HandyBar remembers your selection and reconnects when it sees that Click again.
-4. To change a shortcut, click its current value next to **+ Button** or **− Button**, then press a key or a combination with Shift, Control, Option or Command. Esc cancels recording. **Reset Shortcuts** restores the default arrows for the selected Click.
-5. Choose **Quit HandyBar** from the menu bar icon or press Ctrl-C in Terminal.
+4. Click a shortcut value, then press a key or a combination with Shift, Control, Option or Command. Delete restores the default for that gesture and Esc cancels recording. **Reset Shortcuts** restores all six defaults for the selected Click.
+5. Bring the app you want to control to the front and turn keyboard output on.
+6. Choose **Quit HandyBar** from the menu bar icon or press Ctrl-C in Terminal.
 
 The first time, macOS asks for two permissions, given to Terminal (the app that runs HandyBar):
 - **Bluetooth**, to read the controller;
@@ -50,12 +53,13 @@ All options: `./handybar --help`.
 
 ### If the keys do not reach the app
 
-Some apps ignore keys sent to them while not in front. Try `./handybar --frontmost` with the app in front. If the app has another name in the Dock, give it with `--app "Name"`.
+Check that keyboard output is on, the destination app is in front, and Terminal has Accessibility permission. Use the Controllers window to confirm which gesture and shortcut HandyBar recognized.
 
 ## Files
 
-- `Sources/ClickProtocol.swift`: decoding of the controller messages and press / release tracking (no Bluetooth).
-- `Sources/SelfTest.swift`: checks of decoding, button tracking and connection readiness (`./handybar --self-test`).
+- `Sources/ClickProtocol.swift`: decoding of the controller messages (no Bluetooth).
+- `Sources/ClickGestures.swift`: tap, hold and chord recognition from decoded button states.
+- `Sources/SelfTest.swift`: checks of decoding, gesture timing, preferences and connection readiness (`./handybar --self-test`).
 - `Sources/StatusMenu.swift`: connection status and menu commands.
 - `Sources/ControllerWindow.swift`: native controller picker and shortcut recorder.
 - `Sources/Shortcuts.swift`: keyboard shortcuts and per-controller preferences.

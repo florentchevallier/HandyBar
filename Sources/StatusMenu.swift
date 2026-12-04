@@ -19,10 +19,14 @@ enum ConnectionStatus: String {
 final class StatusMenu: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let status = NSMenuItem(title: ConnectionStatus.starting.rawValue, action: nil, keyEquivalent: "")
+    private let outputToggle = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private var outputEnabled: Bool
+    var onOutput: ((Bool) -> Void)?
     var onControllers: (() -> Void)?
     private let onQuit: () -> Void
 
-    init(onQuit: @escaping () -> Void) {
+    init(outputEnabled: Bool, onQuit: @escaping () -> Void) {
+        self.outputEnabled = outputEnabled
         self.onQuit = onQuit
         super.init()
 
@@ -38,6 +42,9 @@ final class StatusMenu: NSObject {
         let menu = NSMenu()
         status.isEnabled = false
         menu.addItem(status)
+        outputToggle.target = self
+        outputToggle.action = #selector(toggleOutput)
+        menu.addItem(outputToggle)
         menu.addItem(.separator())
         let controllers = NSMenuItem(title: "Controllers…", action: #selector(openControllers), keyEquivalent: "")
         controllers.target = self
@@ -48,11 +55,26 @@ final class StatusMenu: NSObject {
         menu.addItem(quit)
         item.menu = menu
         update(.starting)
+        updateOutput()
     }
 
     func update(_ connection: ConnectionStatus) {
         status.title = connection.rawValue
-        item.button?.toolTip = "HandyBar — \(connection.rawValue)"
+        updateOutput()
+    }
+
+    private func updateOutput() {
+        let state = outputEnabled ? "On" : "Off"
+        outputToggle.title = "Keyboard Output: \(state)"
+        outputToggle.state = outputEnabled ? .on : .off
+        item.button?.alphaValue = outputEnabled ? 1 : 0.55
+        item.button?.toolTip = "HandyBar — \(status.title) · Output \(state)"
+    }
+
+    @objc private func toggleOutput() {
+        outputEnabled.toggle()
+        updateOutput()
+        onOutput?(outputEnabled)
     }
 
     @objc private func openControllers() {

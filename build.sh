@@ -4,7 +4,7 @@
 set -e
 cd "$(dirname "$0")"
 swiftc -O -swift-version 5 \
-  Sources/ClickProtocol.swift Sources/SelfTest.swift Sources/StatusMenu.swift \
+  Sources/ClickProtocol.swift Sources/ClickGestures.swift Sources/SelfTest.swift Sources/StatusMenu.swift \
   Sources/Shortcuts.swift Sources/ControllerWindow.swift Sources/main.swift \
   -o handybar \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Sources/Info.plist

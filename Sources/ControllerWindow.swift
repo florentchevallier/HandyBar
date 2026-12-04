@@ -4,12 +4,17 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private let devices = NSPopUpButton()
     private let connect = NSButton(title: "Connect", target: nil, action: nil)
     private let status = NSTextField(labelWithString: "")
-    private let plus = NSButton(title: "", target: nil, action: nil)
-    private let minus = NSButton(title: "", target: nil, action: nil)
+    private var shortcutButtons: [ClickGesture: NSButton] = [:]
+    private let pressedPlus = NSTextField(labelWithString: "")
+    private let pressedMinus = NSTextField(labelWithString: "")
+    private let lastGesture = NSTextField(labelWithString: "No gesture yet")
+    private let outputStatus = NSTextField(labelWithString: "")
+    private var held: HeldButtons = .none
+    private var latestGesture: String?
     private let reset = NSButton(title: "Reset Shortcuts", target: nil, action: nil)
     private let captureHint = NSTextField(labelWithString: "Click a shortcut, then press the new keys.")
     private var choices: [ControllerChoice] = []
-    private var capturing: ClickButton?
+    private var capturing: ClickGesture?
     private var monitor: Any?
     private var activeID: UUID?
     private let preferences: ControllerPreferences
@@ -22,7 +27,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     init(preferences: ControllerPreferences, swap: Bool) {
         self.preferences = preferences
         self.swap = swap
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 430, height: 245),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 378),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         title = "HandyBar Controllers"
         isReleasedWhenClosed = false
@@ -32,20 +37,26 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         devices.action = #selector(selectionChanged)
         connect.target = self
         connect.action = #selector(connectSelected)
-        plus.target = self
-        plus.action = #selector(recordPlus)
-        minus.target = self
-        minus.action = #selector(recordMinus)
         reset.target = self
         reset.action = #selector(resetShortcuts)
 
         let picker = NSStackView(views: [devices, connect])
-        let plusRow = NSStackView(views: [NSTextField(labelWithString: "+ Button"), plus])
-        let minusRow = NSStackView(views: [NSTextField(labelWithString: "− Button"), minus])
-        let content = NSStackView(views: [picker, status, plusRow, minusRow, captureHint, reset])
+        let preview = NSStackView(views: [pressedPlus, pressedMinus])
+        preview.spacing = 16
+        let rows: [[NSView]] = ClickGesture.allCases.map { gesture in
+            let button = NSButton(title: "", target: self, action: #selector(recordShortcut(_:)))
+            shortcutButtons[gesture] = button
+            return [NSTextField(labelWithString: gesture.title), button]
+        }
+        let mappings = NSGridView(views: rows)
+        mappings.columnSpacing = 18
+        mappings.rowSpacing = 4
+        mappings.column(at: 1).xPlacement = .leading
+        let content = NSStackView(views: [picker, status, preview, lastGesture, outputStatus,
+                                          mappings, captureHint, reset])
         content.orientation = .vertical
         content.alignment = .leading
-        content.spacing = 12
+        content.spacing = 8
         content.translatesAutoresizingMaskIntoConstraints = false
         let container = NSView()
         container.addSubview(content)
@@ -56,6 +67,8 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
             content.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -18),
             devices.widthAnchor.constraint(equalToConstant: 300)
         ])
+        updateOutput(preferences.outputEnabled)
+        refreshPreview()
         center()
     }
 
@@ -67,6 +80,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     func update(controllers: [ControllerChoice], active: UUID?, state: ConnectionStatus) {
         let previous = selectedID
         let oldIDs = choices.map(\.id)
+        if activeID != active { latestGesture = nil }
         activeID = active
         choices = controllers
         if oldIDs != controllers.map(\.id) || devices.numberOfItems == 0 {
@@ -80,11 +94,13 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         if previous != selectedID { stopCapture() }
         status.stringValue = state.rawValue
         refreshShortcuts()
+        refreshPreview()
     }
 
     @objc private func selectionChanged() {
         stopCapture()
         refreshShortcuts()
+        refreshPreview()
     }
 
     @objc private func connectSelected() {
@@ -93,19 +109,24 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         onConnect?(id)
     }
 
-    @objc private func recordPlus() { record(.plus) }
-    @objc private func recordMinus() { record(.minus) }
+    @objc private func recordShortcut(_ sender: NSButton) {
+        guard let gesture = shortcutButtons.first(where: { $0.value === sender })?.key else { return }
+        record(gesture)
+    }
 
-    private func record(_ button: ClickButton) {
+    private func record(_ button: ClickGesture) {
         guard selectedID != nil else { return }
         stopCapture()
         capturing = button
-        captureHint.stringValue = "Press a key combination, or Esc to cancel."
+        captureHint.stringValue = "Press keys, Delete to reset, or Esc to cancel."
         refreshShortcuts()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self, event.window === self, let id = self.selectedID else { return event }
-            if !event.isARepeat, event.keyCode != 53 {
-                self.preferences.setShortcut(Shortcut(event: event), for: button, controller: id)
+            let shortcut = Shortcut(event: event)
+            let plainEscape = shortcut.code == 53 && shortcut.modifiers == 0
+            let plainDelete = shortcut.code == 51 && shortcut.modifiers == 0
+            if !event.isARepeat, !plainEscape {
+                self.preferences.setShortcut(plainDelete ? nil : shortcut, for: button, controller: id)
                 self.onEdit?(id)
             }
             if !event.isARepeat {
@@ -119,8 +140,9 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     @objc private func resetShortcuts() {
         guard let id = selectedID else { return }
         stopCapture()
-        preferences.setShortcut(nil, for: .plus, controller: id)
-        preferences.setShortcut(nil, for: .minus, controller: id)
+        for gesture in ClickGesture.allCases {
+            preferences.setShortcut(nil, for: gesture, controller: id)
+        }
         onEdit?(id)
         refreshShortcuts()
     }
@@ -136,17 +158,41 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         let id = selectedID
         devices.isEnabled = !choices.isEmpty
         connect.isEnabled = id != nil && id != activeID
-        plus.isEnabled = id != nil
-        minus.isEnabled = id != nil
         reset.isEnabled = id != nil
-        plus.title = shortcutTitle(.plus, id: id)
-        minus.title = shortcutTitle(.minus, id: id)
+        for (gesture, button) in shortcutButtons {
+            button.isEnabled = id != nil
+            button.title = shortcutTitle(gesture, id: id)
+        }
     }
 
-    private func shortcutTitle(_ button: ClickButton, id: UUID?) -> String {
+    private func shortcutTitle(_ button: ClickGesture, id: UUID?) -> String {
         guard let id = id else { return "—" }
         if capturing == button { return "Recording…" }
-        return preferences.shortcut(for: button, controller: id, swap: swap).title
+        let fallback = button.singleTapFallback == nil ? "Unassigned" : "Use Tap"
+        return preferences.shortcut(for: button, controller: id, swap: swap)?.title ?? fallback
+    }
+
+    func updateOutput(_ enabled: Bool) {
+        outputStatus.stringValue = enabled
+            ? "Output On · Preview while this window is focused"
+            : "Output Off · Preview only"
+    }
+
+    func updatePreview(_ held: HeldButtons, _ gesture: String?) {
+        self.held = held
+        if let gesture = gesture { latestGesture = gesture }
+        refreshPreview()
+    }
+
+    private func refreshPreview() {
+        let showingActive = selectedID != nil && selectedID == activeID
+        let plusDown = showingActive && held.hasPlus
+        let minusDown = showingActive && held.hasMinus
+        pressedPlus.stringValue = plusDown ? "+ Pressed" : "+ Released"
+        pressedMinus.stringValue = minusDown ? "− Pressed" : "− Released"
+        pressedPlus.textColor = plusDown ? .controlAccentColor : .secondaryLabelColor
+        pressedMinus.textColor = minusDown ? .controlAccentColor : .secondaryLabelColor
+        lastGesture.stringValue = showingActive ? latestGesture ?? "No gesture yet" : "Connect this controller to preview"
     }
 
     func windowWillClose(_ notification: Notification) {
