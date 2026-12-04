@@ -12,3 +12,10 @@ One section per delivery, newest last.
 - `docs/protocol.md` gathers what is known: Click (supported), Ride (decoded from one log, not supported yet), Click V2 (unknown).
 - Next steps, in this order: menu bar app with a settings window to choose the action of each button and gesture (short press, long press, both buttons); Ride support (two connections); Click V2 once a log is available.
 - Tests: `handybar --self-test` (25 checks of the message decoding and of the press / release tracking), run by `build.sh`. Verified on the Mac with a real Click (hardware A.0): build, self-test, connection, Up / Down received by Pedal Mania, repeat of a held button.
+
+## h2 — Menu bar connection status (2026-12-04)
+- Use a native AppKit status item with a bicycle symbol, a connection status and a Quit HandyBar command. Use accessory activation to keep HandyBar in the menu bar without a Dock icon, while retaining the Terminal launch and existing CLI options.
+- The Bluetooth bridge publishes status changes to the menu. Report the controller as connected on the first recognized button or battery message after setup. Cancel and rescan after a failed handshake or if setup has not completed within 15 seconds of starting the connection.
+- Use the same shutdown path for the menu command and Ctrl-C. Stop scanning and repeat timers, cancel the controller connection, and let queued key-up events finish before exiting.
+- Next settings step: show the detected controller's buttons and their current assignments, then let users capture a key or key combination for each button. Gesture assignments remain planned.
+- Extend `handybar --self-test` to cover connection readiness without starting AppKit or Bluetooth.

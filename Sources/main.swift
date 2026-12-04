@@ -27,7 +27,7 @@ Usage: handybar [options]
   --repeat-every MS   time between repeats (default 300)
   --no-repeat         one key per press, even when held
   --swap              "+" sends Down and "−" sends Up
-  --self-test         check the message decoding and exit
+  --self-test         run the self-test and exit
   --help              show this help
 """
 
@@ -118,13 +118,20 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var connectTimeout: Timer?
     private var battery: Int?
     private var stopping = false
+    private var status: ConnectionStatus = .starting {
+        didSet {
+            if status != oldValue { onStatusChange(status) }
+        }
+    }
+    private let onStatusChange: (ConnectionStatus) -> Void
 
     private let serviceID = CBUUID(string: clickService)
     private let notifyID = CBUUID(string: clickNotify)
     private let writeID = CBUUID(string: clickWrite)
 
-    init(options: Options) {
+    init(options: Options, onStatusChange: @escaping (ConnectionStatus) -> Void) {
         self.options = options
+        self.onStatusChange = onStatusChange
         self.keys = KeySender(app: options.app)
         super.init()
         central = CBCentralManager(delegate: self, queue: nil)
@@ -169,24 +176,43 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     // Scan / connect
     private func scan() {
         guard !stopping, central.state == .poweredOn else { return }
+        status = .scanning
         say("Looking for the Zwift Click (press one of its buttons to wake it)…")
         central.scanForPeripherals(withServices: nil, options: nil)
     }
 
     func stop() {
+        guard !stopping else { return }
         stopping = true
         stopRepeats()
-        central.stopScan()
-        if let c = click { central.cancelPeripheralConnection(c) }
+        connectTimeout?.invalidate()
+        watchdog?.invalidate()
+        if central.state == .poweredOn {
+            central.stopScan()
+            if let click = click { central.cancelPeripheralConnection(click) }
+        }
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard !stopping else { return }
+        if central.state == .poweredOn {
+            scan()
+            return
+        }
+
+        resetController()
         switch central.state {
-        case .poweredOn: scan()
-        case .poweredOff: say("Bluetooth is off.")
-        case .unauthorized: say("Bluetooth not allowed: System Settings > Privacy & Security > Bluetooth, allow Terminal (or the app running handybar).")
-        case .unsupported: say("This Mac has no usable Bluetooth LE.")
-        default: break
+        case .poweredOff:
+            status = .bluetoothOff
+            say("Bluetooth is off.")
+        case .unauthorized:
+            status = .unauthorized
+            say("Bluetooth not allowed: System Settings > Privacy & Security > Bluetooth, allow Terminal (or the app running handybar).")
+        case .unsupported:
+            status = .unsupported
+            say("This Mac has no usable Bluetooth LE.")
+        case .unknown, .resetting: status = .starting
+        default: status = .unavailable
         }
     }
 
@@ -195,45 +221,53 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? ""
         // "Zwift Click" only: the Zwift Hub exposes the same service, and connecting to it
         // would take the control away from the trainer app.
-        guard click == nil, name.hasPrefix("Zwift Click") else { return }
+        guard !stopping, click == nil, name.hasPrefix("Zwift Click") else { return }
         central.stopScan()
         click = peripheral
+        status = .connecting
         peripheral.delegate = self
         say("Found \(name), connecting…")
         central.connect(peripheral, options: nil)
         connectTimeout?.invalidate()
         connectTimeout = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
-            guard let self = self, let c = self.click, c.state != .connected else { return }
-            say("No answer from the Click (already connected to another app?).")
+            guard let self = self, let c = self.click, self.status == .connecting else { return }
+            say("The Click did not become ready in time.")
             self.central.cancelPeripheralConnection(c)
         }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        connectTimeout?.invalidate()
+        guard !stopping, peripheral === click else { return }
         peripheral.discoverServices([serviceID])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard !stopping, peripheral === click else { return }
         say("Connection failed: \(error?.localizedDescription ?? "unknown error").")
         lost()
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        guard !stopping, peripheral === click else { return }
         say("Click disconnected.")
         lost()
     }
 
     private func lost() {
+        resetController()
+        scan()   // the Click falls asleep easily: pressing a button wakes it and it is found again
+    }
+
+    private func resetController() {
         connectTimeout?.invalidate()
         stopRepeats()
         tracker.reset()
         click = nil
         battery = nil
-        scan()   // the Click falls asleep easily: pressing a button wakes it and it is found again
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        guard !stopping, peripheral === click else { return }
         guard let service = peripheral.services?.first(where: { $0.uuid == serviceID }) else {
             say("This device has no Click service.")
             central.cancelPeripheralConnection(peripheral); return
@@ -242,6 +276,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard !stopping, peripheral === click else { return }
         guard let notify = service.characteristics?.first(where: { $0.uuid == notifyID }) else {
             say("Click characteristic 00000002 missing.")
             central.cancelPeripheralConnection(peripheral); return
@@ -250,6 +285,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
+        guard !stopping, peripheral === click else { return }
         if let error = error {
             say("Could not listen to the Click: \(error.localizedDescription)")
             central.cancelPeripheralConnection(peripheral); return
@@ -264,17 +300,27 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             (write.properties.contains(.writeWithoutResponse) && !write.properties.contains(.write)) ? .withoutResponse : .withResponse
         peripheral.writeValue(Data(rideOn), for: write, type: type)
         lastPacket = Date()
-        say("Click connected. \"+\" sends \(options.swap ? "Down" : "Up"), \"−\" sends \(options.swap ? "Up" : "Down"), to \(options.app ?? "the frontmost app").")
     }
 
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
-        if let error = error { say("\"RideOn\" refused: \(error.localizedDescription)") }
+        guard !stopping, peripheral === click else { return }
+        if let error = error {
+            say("\"RideOn\" refused: \(error.localizedDescription)")
+            central.cancelPeripheralConnection(peripheral)
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard characteristic.uuid == notifyID, let data = characteristic.value else { return }
+        guard !stopping, peripheral === click else { return }
+        guard error == nil, characteristic.uuid == notifyID, let data = characteristic.value else { return }
         lastPacket = Date()
-        switch parseClick([UInt8](data)) {
+        let message = parseClick([UInt8](data))
+        if status.confirmsConnection(with: message) {
+            connectTimeout?.invalidate()
+            status = .connected
+            say("Click connected. \"+\" sends \(options.swap ? "Down" : "Up"), \"−\" sends \(options.swap ? "Up" : "Down"), to \(options.app ?? "the frontmost app").")
+        }
+        switch message {
         case let .buttons(plus, minus):
             for event in tracker.update(plus: plus, minus: minus) {
                 switch event {
@@ -302,15 +348,24 @@ if !AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary) {
     say("Accessibility not allowed yet: System Settings > Privacy & Security > Accessibility, allow Terminal (or the app running handybar), then start handybar again.")
 }
 
-let bridge = Bridge(options: options)
+let application = NSApplication.shared
+application.setActivationPolicy(.accessory)
+let statusMenu = StatusMenu(onQuit: requestQuit)
+let bridge = Bridge(options: options, onStatusChange: statusMenu.update)
+
+var quitRequested = false
+func requestQuit() {
+    guard !quitRequested else { return }
+    quitRequested = true
+    say("Stopping.")
+    bridge.stop()
+    // Give queued key-up events and the Bluetooth cancellation time to run.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(0) }
+}
 
 signal(SIGINT, SIG_IGN)
 let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-interrupt.setEventHandler {
-    say("Stopping.")
-    bridge.stop()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(0) }
-}
+interrupt.setEventHandler(handler: requestQuit)
 interrupt.resume()
 
-RunLoop.main.run()
+application.run()

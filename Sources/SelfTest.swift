@@ -1,5 +1,5 @@
-// Checks of the pure logic (ClickProtocol.swift), run with `handybar --self-test`.
-// No Bluetooth and no keyboard involved.
+// Checks of protocol and connection logic, run with `handybar --self-test`.
+// No Bluetooth, AppKit session or keyboard involved.
 
 import Foundation
 
@@ -29,6 +29,15 @@ func runSelfTest() -> Int32 {
     check(parseClick([0x37]) == .other, "single byte ignored")
     check(parseClick([]) == .other, "empty message ignored")
     check(parseClick([0x42, 0x08, 0x01]) == .other, "unknown type ignored")
+
+    // Connection readiness
+    let buttons = parseClick([0x37, 0x08, 0x01, 0x10, 0x01])
+    let battery = parseClick([0x19, 0x10, 0x5a])
+    check(ConnectionStatus.connecting.confirmsConnection(with: buttons), "first button state confirms connection")
+    check(ConnectionStatus.connecting.confirmsConnection(with: battery), "first battery message confirms connection")
+    check(!ConnectionStatus.connecting.confirmsConnection(with: .other), "unknown message does not confirm connection")
+    check(!ConnectionStatus.scanning.confirmsConnection(with: buttons), "scanning cannot confirm a connection")
+    check(!ConnectionStatus.connected.confirmsConnection(with: battery), "connection is confirmed only once")
 
     // Press / release tracking
     var t = ButtonTracker()

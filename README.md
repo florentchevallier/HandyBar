@@ -8,7 +8,7 @@ Many indoor cycling apps can be driven from the keyboard but do not read every h
 
 ## Status
 
-Early command-line version.
+Early macOS version. Launch from Terminal and check the bicycle icon in the menu bar for the connection status.
 
 | Controller | Status |
 |---|---|
@@ -16,7 +16,7 @@ Early command-line version.
 | Zwift Ride | Protocol decoded (see `docs/protocol.md`), not supported yet |
 | Zwift Click V2 | Unknown, log needed |
 
-Planned: a menu bar app to choose what each button and gesture does.
+Planned: a settings window listing the detected controller’s buttons and their current keyboard shortcuts, with a way to assign a key or a key combination to each control.
 
 ## What it does now
 
@@ -39,7 +39,7 @@ This compiles `handybar` at the root of the repository (ignored by git) and runs
 1. Make sure no other app is connected to the controller: it accepts only one connection.
 2. Start your cycling app, then in Terminal: `./handybar`
 3. Press a button on the controller to wake it. HandyBar logs "Click connected".
-4. Stop with Ctrl-C.
+4. Choose **Quit HandyBar** from the menu bar icon or press Ctrl-C in Terminal.
 
 The first time, macOS asks for two permissions, given to Terminal (the app that runs HandyBar):
 - **Bluetooth**, to read the controller;
@@ -54,7 +54,8 @@ Some apps ignore keys sent to them while not in front. Try `./handybar --frontmo
 ## Files
 
 - `Sources/ClickProtocol.swift`: decoding of the controller messages and press / release tracking (no Bluetooth).
-- `Sources/SelfTest.swift`: checks of that logic (`./handybar --self-test`).
+- `Sources/SelfTest.swift`: checks of decoding, button tracking and connection readiness (`./handybar --self-test`).
+- `Sources/StatusMenu.swift`: connection status and Quit command in the macOS menu bar.
 - `Sources/main.swift`: Bluetooth (CoreBluetooth), keys (CGEvent), options.
 - `Sources/Info.plist`: embedded in the binary, gives the Bluetooth usage text.
 - `docs/protocol.md`: what is known about each controller.
