@@ -6,6 +6,12 @@ struct Shortcut: Codable, Equatable {
     let modifiers: UInt64
     let label: String
 
+    static let commandTab = Shortcut(code: 48, modifiers: CGEventFlags.maskCommand.rawValue, label: "Tab")
+
+    var switchesApplications: Bool {
+        code == Self.commandTab.code && modifiers == Self.commandTab.modifiers
+    }
+
     static func arrow(up: Bool) -> Shortcut {
         Shortcut(code: up ? 126 : 125, modifiers: 0, label: up ? "↑" : "↓")
     }

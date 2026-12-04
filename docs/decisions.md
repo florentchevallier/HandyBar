@@ -34,3 +34,7 @@ One section per delivery, newest last.
 - Recognize taps on release and holds after 300 ms. Button overlap before a single hold fires promotes the pending press to a two-button gesture. Time a chord hold from the start of overlap and suppress individual actions until both buttons have been released.
 - Save all six assignments per Click, preserving existing tap preferences. Custom holds and chords fire once. With no custom single hold, use its tap assignment and retain repeat support. Both chord slots start unassigned.
 - Extend the self-test with gesture timing, chord exclusivity, reset behavior, and output and shortcut persistence.
+
+## h5 — Command-Tab assignment (2026-12-04)
+- Offer Use ⌘Tab while recording a gesture because macOS handles the physical shortcut before the window can capture it.
+- Send explicit Command press and release transitions around Tab when Command is not already held, so the system app switcher can complete the selection on release.

@@ -41,7 +41,7 @@ This compiles `handybar` at the root of the repository (ignored by git) and runs
 1. Make sure no other app is connected to the controller: it accepts only one connection.
 2. In Terminal, run `./handybar`.
 3. Press a button on the Click to wake it. Open **Controllers…**, select your Click and click **Connect**. If two appear under the same name, wake just the one you want first. The suffix distinguishes their Bluetooth identifiers. HandyBar remembers your selection and reconnects when it sees that Click again.
-4. Click a shortcut value, then press a key or a combination with Shift, Control, Option or Command. Delete restores the default for that gesture and Esc cancels recording. **Reset Shortcuts** restores all six defaults for the selected Click.
+4. Click a shortcut value, then press a key or a combination with Shift, Control, Option or Command. Choose **Use ⌘Tab** to assign the macOS app switcher directly. Delete restores the default for that gesture and Esc cancels recording. **Reset Shortcuts** restores all six defaults for the selected Click.
 5. Bring the app you want to control to the front and turn keyboard output on.
 6. Choose **Quit HandyBar** from the menu bar icon or press Ctrl-C in Terminal.
 

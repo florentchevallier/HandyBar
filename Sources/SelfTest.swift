@@ -67,6 +67,10 @@ func runSelfTest() -> Int32 {
     check(t.advance(to: 12) == nil && t.update(.none, at: 12) == nil, "reset cancels the pending gesture")
     check(t.update(.plus, at: 13) == nil && t.update(.none, at: 13.1) == .plus, "next press works after reset")
 
+    check(Shortcut.commandTab.title == "⌘Tab", "Command-Tab preset label")
+    check(Shortcut.commandTab.switchesApplications, "Command-Tab uses the system switcher sequence")
+    check(!Shortcut(code: 48, modifiers: 0, label: "Tab").switchesApplications, "plain Tab uses regular output")
+
     // Controller selection and shortcuts
     let suite = "HandyBar.SelfTest.\(UUID().uuidString)"
     if let defaults = UserDefaults(suiteName: suite) {

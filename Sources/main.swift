@@ -63,6 +63,8 @@ func say(_ text: String) {
 let keyHold = 0.04   // seconds between key down and key up, so a game reading the keys once per frame sees it
 
 final class KeySender {
+    private var switchingApplications = false
+
     func tap(_ shortcut: Shortcut) {
         // Keep generated keys out of the shortcut recorder and settings controls.
         if NSApp.isActive, NSApp.keyWindow is ControllerWindow { return }
@@ -74,8 +76,30 @@ final class KeySender {
             down.flags = flags
             up.flags = flags
         }
-        down.post(tap: .cghidEventTap)
-        DispatchQueue.main.asyncAfter(deadline: .now() + keyHold) { up.post(tap: .cghidEventTap) }
+        // The system switcher opens on Tab and commits when Command is released.
+        let synthesizeCommand = shortcut.switchesApplications &&
+            !CGEventSource.flagsState(.hidSystemState).contains(.maskCommand)
+        if switchingApplications { return }
+        if synthesizeCommand {
+            let commandCode: CGKeyCode = 55
+            guard let commandDown = CGEvent(keyboardEventSource: source, virtualKey: commandCode, keyDown: true),
+                  let commandUp = CGEvent(keyboardEventSource: source, virtualKey: commandCode, keyDown: false) else { return }
+            switchingApplications = true
+            commandDown.type = .flagsChanged
+            commandDown.flags = .maskCommand
+            commandUp.type = .flagsChanged
+            commandUp.flags = []
+            commandDown.post(tap: .cghidEventTap)
+            down.post(tap: .cghidEventTap)
+            DispatchQueue.main.asyncAfter(deadline: .now() + keyHold) { [weak self] in
+                up.post(tap: .cghidEventTap)
+                commandUp.post(tap: .cghidEventTap)
+                self?.switchingApplications = false
+            }
+        } else {
+            down.post(tap: .cghidEventTap)
+            DispatchQueue.main.asyncAfter(deadline: .now() + keyHold) { up.post(tap: .cghidEventTap) }
+        }
     }
 }
 

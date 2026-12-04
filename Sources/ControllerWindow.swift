@@ -12,6 +12,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private var held: HeldButtons = .none
     private var latestGesture: String?
     private let reset = NSButton(title: "Reset Shortcuts", target: nil, action: nil)
+    private let commandTab = NSButton(title: "Use ⌘Tab", target: nil, action: nil)
     private let captureHint = NSTextField(labelWithString: "Click a shortcut, then press the new keys.")
     private var choices: [ControllerChoice] = []
     private var capturing: ClickGesture?
@@ -37,6 +38,9 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         devices.action = #selector(selectionChanged)
         connect.target = self
         connect.action = #selector(connectSelected)
+        commandTab.target = self
+        commandTab.action = #selector(assignCommandTab)
+        commandTab.isHidden = true
         reset.target = self
         reset.action = #selector(resetShortcuts)
 
@@ -52,8 +56,9 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         mappings.columnSpacing = 18
         mappings.rowSpacing = 4
         mappings.column(at: 1).xPlacement = .leading
+        let captureControls = NSStackView(views: [captureHint, commandTab])
         let content = NSStackView(views: [picker, status, preview, lastGesture, outputStatus,
-                                          mappings, captureHint, reset])
+                                          mappings, captureControls, reset])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 8
@@ -118,6 +123,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         guard selectedID != nil else { return }
         stopCapture()
         capturing = button
+        commandTab.isHidden = false
         captureHint.stringValue = "Press keys, Delete to reset, or Esc to cancel."
         refreshShortcuts()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -137,6 +143,14 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         }
     }
 
+    @objc private func assignCommandTab() {
+        guard let gesture = capturing, let id = selectedID else { return }
+        preferences.setShortcut(.commandTab, for: gesture, controller: id)
+        onEdit?(id)
+        stopCapture()
+        refreshShortcuts()
+    }
+
     @objc private func resetShortcuts() {
         guard let id = selectedID else { return }
         stopCapture()
@@ -151,6 +165,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         if let monitor = monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         capturing = nil
+        commandTab.isHidden = true
         captureHint.stringValue = "Click a shortcut, then press the new keys."
     }
 
