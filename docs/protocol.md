@@ -24,7 +24,7 @@ Tested: hardware A.0, firmware 1.1.0. **Supported by HandyBar.**
 Tested once: hardware B.0, firmware 1.2.0, from a log taken with a diagnostic page. **Not supported yet.**
 
 - Two separate Bluetooth devices, the left and the right controller, both named "Zwift Ride". Each needs its own connection.
-- Service `0xFC82`; the `RideOn` handshake is answered. The characteristic numbers inside that service are still to be written down from the log.
+- Both sides use service `0xFC82` and answer the `RideOn` handshake. No encryption was visible in the diagnostic test. The characteristic numbers inside that service are still to be written down from the log.
 - `0x15` (one byte): keepalive. `0x19`: battery, as on the Click.
 - Button message: type `0x23`. Field 1 is a 32-bit mask in inverted logic: all bits at 1 = nothing pressed, a bit at 0 = that button pressed. Bits seen (confirmed by the order the buttons were pressed in):
 
@@ -39,7 +39,7 @@ Tested once: hardware B.0, firmware 1.2.0, from a log taken with a diagnostic pa
 | 10 | Side button, bottom | 14 | Side button, bottom |
 | 11 | Power button | 15 | Power button |
 
-- Analog paddles: after the mask, blocks `1A 04 08 N 10 V`: slot `N`, value `V` in zigzag encoding, from -100 to +100 (`C8 01` = +100, `C7 01` = -100). The left controller sends 4 slots and only slot 0 moves; the right one sends 2 and only slot 1 moves. Which physical direction gives which sign is not known yet.
+- Analog paddles: after the mask, length-prefixed blocks `1A length 08 N 10 V`: slot `N`, value `V` in zigzag encoding, from -100 to +100 (`C8 01` = +100, `C7 01` = -100). The left controller sends 4 slots and only slot 0 moves; the right one sends 2 and only slot 1 moves. Which physical direction gives which sign is not known yet.
 - A held control repeats the same state: react to changes, not to each message.
 
 ## Zwift Click V2

@@ -3,6 +3,7 @@ import AppKit
 enum ConnectionStatus: String {
     case starting = "Starting Bluetooth…"
     case scanning = "Looking for controller…"
+    case choose = "Choose a controller in Controllers…"
     case connecting = "Connecting…"
     case connected = "Controller connected"
     case bluetoothOff = "Bluetooth is off"
@@ -18,6 +19,7 @@ enum ConnectionStatus: String {
 final class StatusMenu: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let status = NSMenuItem(title: ConnectionStatus.starting.rawValue, action: nil, keyEquivalent: "")
+    var onControllers: (() -> Void)?
     private let onQuit: () -> Void
 
     init(onQuit: @escaping () -> Void) {
@@ -37,6 +39,10 @@ final class StatusMenu: NSObject {
         status.isEnabled = false
         menu.addItem(status)
         menu.addItem(.separator())
+        let controllers = NSMenuItem(title: "Controllers…", action: #selector(openControllers), keyEquivalent: "")
+        controllers.target = self
+        menu.addItem(controllers)
+        menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit HandyBar", action: #selector(quitHandyBar), keyEquivalent: "")
         quit.target = self
         menu.addItem(quit)
@@ -47,6 +53,10 @@ final class StatusMenu: NSObject {
     func update(_ connection: ConnectionStatus) {
         status.title = connection.rawValue
         item.button?.toolTip = "HandyBar — \(connection.rawValue)"
+    }
+
+    @objc private func openControllers() {
+        onControllers?()
     }
 
     @objc private func quitHandyBar() {

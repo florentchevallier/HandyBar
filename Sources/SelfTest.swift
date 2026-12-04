@@ -53,6 +53,31 @@ func runSelfTest() -> Int32 {
     check(t.update(plus: false, minus: false) == [], "after reset: reference only")
     check(t.update(plus: false, minus: true) == [.pressed(.minus)], "after reset: − pressed")
 
+    // Controller selection and shortcuts
+    let suite = "HandyBar.SelfTest.\(UUID().uuidString)"
+    if let defaults = UserDefaults(suiteName: suite) {
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ControllerPreferences(defaults: defaults)
+        let first = UUID()
+        let second = UUID()
+        check(preferences.preferred == nil, "first launch has no preferred controller")
+        preferences.preferred = first
+        check(ControllerPreferences(defaults: defaults).preferred == first, "chosen controller can be reloaded")
+        check(preferences.shortcut(for: .plus, controller: first, swap: false) == .arrow(up: true), "plus defaults to Up")
+        check(preferences.shortcut(for: .minus, controller: first, swap: true) == .arrow(up: true), "swap reverses default arrows")
+        let shortcut = Shortcut(code: 40, modifiers: 0x120000, label: "K")
+        check(shortcut.title == "⇧⌘K", "shortcut label includes its modifiers")
+        preferences.setShortcut(shortcut, for: .plus, controller: first)
+        let reloaded = ControllerPreferences(defaults: defaults)
+        check(reloaded.shortcut(for: .plus, controller: first, swap: true) == shortcut, "custom shortcut overrides swap and can be reloaded")
+        check(reloaded.shortcut(for: .minus, controller: first, swap: false) == .arrow(up: false), "other button keeps its default")
+        check(reloaded.shortcut(for: .plus, controller: second, swap: false) == .arrow(up: true), "other controller keeps its default")
+        preferences.setShortcut(nil, for: .plus, controller: first)
+        check(reloaded.shortcut(for: .plus, controller: first, swap: false) == .arrow(up: true), "reset restores default")
+    } else {
+        check(false, "temporary preferences domain available")
+    }
+
     print(failures == 0 ? "All \(count) checks passed." : "\(failures) of \(count) checks FAILED.")
     return failures == 0 ? 0 : 1
 }

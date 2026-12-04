@@ -12,15 +12,15 @@ Early macOS version. Launch from Terminal and check the bicycle icon in the menu
 
 | Controller | Status |
 |---|---|
-| Zwift Click (first version, hardware A.0) | Works: "+" sends Up, "−" sends Down |
+| Zwift Click (first version, hardware A.0) | Works: "+" defaults to Up, "−" defaults to Down |
 | Zwift Ride | Protocol decoded (see `docs/protocol.md`), not supported yet |
 | Zwift Click V2 | Unknown, log needed |
 
-Planned: a settings window listing the detected controller’s buttons and their current keyboard shortcuts, with a way to assign a key or a key combination to each control.
+Choose a Click and edit its keyboard shortcuts in **Controllers…** from the menu bar.
 
 ## What it does now
 
-- "+" sends the Up arrow, "−" sends the Down arrow (`--swap` inverts them).
+- Each Click has its own saved shortcuts. By default "+" sends Up and "−" sends Down (`--swap` reverses the defaults).
 - A held button repeats the key: first repeat after 400 ms, then every 300 ms.
 - By default the keys go to the app named "Pedal Mania", even when its window is not in front. `--app "Name"` picks another app, `--frontmost` sends them to whatever app is in front.
 
@@ -38,8 +38,9 @@ This compiles `handybar` at the root of the repository (ignored by git) and runs
 
 1. Make sure no other app is connected to the controller: it accepts only one connection.
 2. Start your cycling app, then in Terminal: `./handybar`
-3. Press a button on the controller to wake it. HandyBar logs "Click connected".
-4. Choose **Quit HandyBar** from the menu bar icon or press Ctrl-C in Terminal.
+3. Press a button on the Click to wake it. Open **Controllers…**, select your Click and click **Connect**. If two appear under the same name, wake just the one you want first. The suffix distinguishes their Bluetooth identifiers. HandyBar remembers your selection and reconnects when it sees that Click again.
+4. To change a shortcut, click its current value next to **+ Button** or **− Button**, then press a key or a combination with Shift, Control, Option or Command. Esc cancels recording. **Reset Shortcuts** restores the default arrows for the selected Click.
+5. Choose **Quit HandyBar** from the menu bar icon or press Ctrl-C in Terminal.
 
 The first time, macOS asks for two permissions, given to Terminal (the app that runs HandyBar):
 - **Bluetooth**, to read the controller;
@@ -55,7 +56,9 @@ Some apps ignore keys sent to them while not in front. Try `./handybar --frontmo
 
 - `Sources/ClickProtocol.swift`: decoding of the controller messages and press / release tracking (no Bluetooth).
 - `Sources/SelfTest.swift`: checks of decoding, button tracking and connection readiness (`./handybar --self-test`).
-- `Sources/StatusMenu.swift`: connection status and Quit command in the macOS menu bar.
+- `Sources/StatusMenu.swift`: connection status and menu commands.
+- `Sources/ControllerWindow.swift`: native controller picker and shortcut recorder.
+- `Sources/Shortcuts.swift`: keyboard shortcuts and per-controller preferences.
 - `Sources/main.swift`: Bluetooth (CoreBluetooth), keys (CGEvent), options.
 - `Sources/Info.plist`: embedded in the binary, gives the Bluetooth usage text.
 - `docs/protocol.md`: what is known about each controller.

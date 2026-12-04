@@ -19,3 +19,10 @@ One section per delivery, newest last.
 - Use the same shutdown path for the menu command and Ctrl-C. Stop scanning and repeat timers, cancel the controller connection, and let queued key-up events finish before exiting.
 - Next settings step: show the detected controller's buttons and their current assignments, then let users capture a key or key combination for each button. Gesture assignments remain planned.
 - Extend `handybar --self-test` to cover connection readiness without starting AppKit or Bluetooth.
+
+## h3 — Controller selection and keyboard shortcuts (2026-12-04)
+- On first use, select a detected Click in the Controllers window. Save its CoreBluetooth identifier and reconnect to it automatically when it advertises. The Connect button switches to a different Click only after the previous connection has ended.
+- Keep one active connection. Discover while disconnected or while the Controllers window is open. Show a short identifier suffix to distinguish devices with the same advertised name.
+- Use an AppKit window to show the two Click buttons and capture shortcuts from the local keyboard. Store key codes and modifier flags per controller in UserDefaults, retain the default arrows (including the CLI swap option), and stop a held repeat when its controller's assignments are edited.
+- Extend `handybar --self-test` to cover preference round trips, controller isolation, modifier labels, and default restoration.
+- Record the Ride diagnostic findings in `docs/protocol.md`. A Ride pair will require two Bluetooth connections and verification of its GATT characteristics. The observed analog values do not yet establish physical direction.
