@@ -12,6 +12,13 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private let outputStatus = NSTextField(labelWithString: "")
     private var held: HeldButtons = .none
     private var latestGesture: String?
+    private let chordsEnabled = NSButton(checkboxWithTitle: "Dual clic (⊕ and ⊖)", target: nil, action: nil)
+    private let holdEnabled = NSButton(checkboxWithTitle: "Hold", target: nil, action: nil)
+    private let holdMilliseconds = NSTextField(string: "")
+    private let applyHold = NSButton(title: "Apply", target: nil, action: nil)
+    private let holdHeading = NSTextField(labelWithString: "Hold")
+    private let dualMappingLabel = NSTextField(labelWithString: "⊕ and ⊖")
+    private let holdFeedback = NSTextField(labelWithString: "")
     private let idleMinutes = NSTextField(string: "")
     private let idleFeedback = NSTextField(labelWithString: "")
     private let reset = NSButton(title: "Reset Shortcuts", target: nil, action: nil)
@@ -26,6 +33,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private let preferences: ControllerPreferences
     private let swap: Bool
 
+    var onHoldSettingsChange: (() -> Void)?
     var onDisconnect: (() -> Void)?
     var onConnect: ((UUID) -> Void)?
     var onClose: (() -> Void)?
@@ -34,7 +42,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     init(preferences: ControllerPreferences, swap: Bool) {
         self.preferences = preferences
         self.swap = swap
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 445),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 565),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         title = "HandyBar Controllers"
         isReleasedWhenClosed = false
@@ -63,9 +71,29 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         let idleSettings = NSStackView(views: [idleLabel, idleMinutes, NSTextField(labelWithString: "min"),
                                               applyIdle, idleFeedback])
 
+        holdEnabled.state = preferences.holdsEnabled ? .on : .off
+        holdEnabled.target = self
+        holdEnabled.action = #selector(toggleHolds)
+        holdMilliseconds.stringValue = String(preferences.holdMilliseconds)
+        holdMilliseconds.alignment = .right
+        holdMilliseconds.setAccessibilityLabel("Hold threshold in milliseconds")
+        holdMilliseconds.target = self
+        holdMilliseconds.action = #selector(applyHoldDelay)
+        applyHold.target = self
+        applyHold.action = #selector(applyHoldDelay)
+        chordsEnabled.state = preferences.chordsEnabled ? .on : .off
+        chordsEnabled.target = self
+        chordsEnabled.action = #selector(toggleChords)
+        let holdSettings = NSStackView(views: [
+            holdEnabled, holdMilliseconds, NSTextField(labelWithString: "ms"), applyHold, holdFeedback
+        ])
+
         let picker = NSStackView(views: [devices, connect])
         let preview = NSStackView(views: [pressedPlus, pressedMinus])
         preview.spacing = 16
+        let previewHint = "When this window is focused, HandyBar previews commands here without sending keystrokes."
+        for view in [pressedPlus, pressedMinus, lastGesture] { view.toolTip = previewHint }
+        outputStatus.textColor = .secondaryLabelColor
         func shortcutButton(_ gesture: ClickGesture) -> NSButton {
             let button = NSButton(title: "", target: self, action: #selector(recordShortcut(_:)))
             button.font = .systemFont(ofSize: 17)
@@ -84,11 +112,12 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
             return label
         }
 
+        dualMappingLabel.font = .systemFont(ofSize: 20, weight: .medium)
         let mappings = NSGridView(views: [
-            [NSGridCell.emptyContentView, NSTextField(labelWithString: "Tap"), NSTextField(labelWithString: "Hold")],
+            [NSGridCell.emptyContentView, NSTextField(labelWithString: "Tap"), holdHeading],
             [buttonLabel("⊕"), shortcutButton(.plus), shortcutButton(.longPlus)],
             [buttonLabel("⊖"), shortcutButton(.minus), shortcutButton(.longMinus)],
-            [buttonLabel("⊕ and ⊖"), shortcutButton(.both), shortcutButton(.longBoth)]
+            [dualMappingLabel, shortcutButton(.both), shortcutButton(.longBoth)]
         ])
         mappings.columnSpacing = 14
         mappings.rowSpacing = 4
@@ -98,26 +127,95 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
             column.xPlacement = .center
         }
         let captureControls = NSStackView(views: [captureHint, commandTab, escape])
-        let content = NSStackView(views: [picker, status, battery, preview, lastGesture, outputStatus,
-                                          mappings, captureControls, reset, idleSettings])
+        func sectionHeading(_ title: String) -> NSTextField {
+            let heading = NSTextField(labelWithString: title)
+            heading.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+            return heading
+        }
+
+        let commandSeparator = NSBox()
+        commandSeparator.boxType = .separator
+        let disconnectSeparator = NSBox()
+        disconnectSeparator.boxType = .separator
+        let content = NSStackView(views: [
+            sectionHeading("Device configuration"), picker, status, battery, preview, lastGesture, outputStatus,
+            commandSeparator, sectionHeading("Commands"), holdSettings, chordsEnabled,
+            mappings, captureControls, reset,
+            disconnectSeparator, sectionHeading("Auto-disconnect"), idleSettings
+        ])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 8
         content.translatesAutoresizingMaskIntoConstraints = false
+        content.setCustomSpacing(12, after: reset)
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        let buildLabel = NSTextField(labelWithString: "HandyBar · Build \(build)")
+        buildLabel.textColor = .secondaryLabelColor
+        let authorLabel = NSTextField(labelWithString: "Developed by Florent Chevallier ·")
+        authorLabel.textColor = .secondaryLabelColor
+        let github = NSButton(title: "View on GitHub ↗", target: self, action: #selector(openGitHub))
+        github.isBordered = false
+        github.contentTintColor = .linkColor
+        let credits = NSStackView(views: [authorLabel, github])
+        credits.spacing = 4
+        let footer = NSStackView(views: [buildLabel, credits])
+        footer.orientation = .vertical
+        footer.alignment = .leading
+        footer.spacing = 2
+        footer.translatesAutoresizingMaskIntoConstraints = false
+
         let container = NSView()
         container.addSubview(content)
+        container.addSubview(footer)
         contentView = container
         NSLayoutConstraint.activate([
             content.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 18),
             content.topAnchor.constraint(equalTo: container.topAnchor, constant: 18),
-            content.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -18),
+            content.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -18),
+            commandSeparator.widthAnchor.constraint(equalTo: content.widthAnchor),
+            disconnectSeparator.widthAnchor.constraint(equalTo: content.widthAnchor),
+            content.bottomAnchor.constraint(lessThanOrEqualTo: footer.topAnchor, constant: -12),
+            footer.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            footer.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16),
             devices.widthAnchor.constraint(equalToConstant: 300),
-            idleMinutes.widthAnchor.constraint(equalToConstant: 52)
+            idleMinutes.widthAnchor.constraint(equalToConstant: 52),
+            holdMilliseconds.widthAnchor.constraint(equalToConstant: 54)
         ])
         updateConnection(.starting, controllerName: nil, batteryLevel: nil)
         updateOutput(preferences.outputEnabled)
-        refreshPreview()
+        update(controllers: [], active: nil)
         center()
+    }
+
+    @objc private func toggleHolds() {
+        preferences.holdsEnabled = holdEnabled.state == .on
+        holdFeedback.stringValue = ""
+        gestureSettingsDidChange()
+    }
+
+    @objc private func toggleChords() {
+        preferences.chordsEnabled = chordsEnabled.state == .on
+        gestureSettingsDidChange()
+    }
+
+    @objc private func applyHoldDelay() {
+        guard preferences.holdsEnabled else { return }
+        guard preferences.setHoldMilliseconds(holdMilliseconds.stringValue) else {
+            holdFeedback.stringValue = "Enter 50–5,000 ms"
+            holdFeedback.textColor = .systemRed
+            return
+        }
+        let saved = preferences.holdMilliseconds
+        holdMilliseconds.stringValue = String(saved)
+        holdFeedback.stringValue = "Saved: \(saved) ms"
+        holdFeedback.textColor = .secondaryLabelColor
+        gestureSettingsDidChange()
+    }
+
+    private func gestureSettingsDidChange() {
+        stopCapture()
+        onHoldSettingsChange?()
+        refreshShortcuts()
     }
 
     @objc private func applyIdleMinutes() {
@@ -133,18 +231,26 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         }
     }
 
-    private var selectedID: UUID? {
-        let index = devices.indexOfSelectedItem
-        return choices.indices.contains(index) ? choices[index].id : nil
+    @objc private func openGitHub() {
+        if let url = URL(string: "https://github.com/florentchevallier/HandyBar") {
+            NSWorkspace.shared.open(url)
+        }
     }
+
+    private var selectedController: ControllerChoice? {
+        let index = devices.indexOfSelectedItem
+        return choices.indices.contains(index) ? choices[index] : nil
+    }
+
+    private var selectedID: UUID? { selectedController?.id }
 
     func update(controllers: [ControllerChoice], active: UUID?) {
         let previous = selectedID
-        let oldIDs = choices.map(\.id)
+        let updatedChoices = preferences.controllerChoices(includingOffline: controllers)
         if activeID != active { latestGesture = nil }
         activeID = active
-        choices = controllers
-        if oldIDs != controllers.map(\.id) || devices.numberOfItems == 0 {
+        if choices != updatedChoices || devices.numberOfItems == 0 {
+            choices = updatedChoices
             devices.removeAllItems()
             if choices.isEmpty { devices.addItem(withTitle: "Wake a Click to find it") }
             for choice in choices { devices.addItem(withTitle: choice.title) }
@@ -173,7 +279,8 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     }
 
     @objc private func connectSelected() {
-        guard let id = selectedID else { return }
+        guard let selected = selectedController, !selected.isOffline else { return }
+        let id = selected.id
         stopCapture()
         if connection == .connected, id == activeID {
             onDisconnect?()
@@ -245,7 +352,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private func refreshConnectionButton() {
         let connectsToActive = selectedID != nil && selectedID == activeID
         connect.title = connectsToActive ? connection.connectionActionTitle : "Connect"
-        connect.isEnabled = selectedID != nil && connection.allowsConnectionAction
+        connect.isEnabled = selectedController?.isOffline == false && connection.allowsConnectionAction
     }
 
     private func refreshShortcuts() {
@@ -253,8 +360,16 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         devices.isEnabled = !choices.isEmpty
         refreshConnectionButton()
         reset.isEnabled = id != nil
+        let holdsOn = preferences.holdsEnabled
+        let chordsOn = preferences.chordsEnabled
+        holdMilliseconds.isEnabled = holdsOn
+        applyHold.isEnabled = holdsOn
+        holdHeading.alphaValue = holdsOn ? 1 : 0.55
+        dualMappingLabel.alphaValue = chordsOn ? 1 : 0.55
         for (gesture, button) in shortcutButtons {
+            let isActive = (holdsOn || !gesture.isHold) && (chordsOn || !gesture.isChord)
             button.isEnabled = id != nil
+            button.alphaValue = isActive ? 1 : 0.55
             button.title = shortcutTitle(gesture, id: id)
         }
     }
@@ -267,9 +382,8 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     }
 
     func updateOutput(_ enabled: Bool) {
-        outputStatus.stringValue = enabled
-            ? "Output On · Preview while this window is focused"
-            : "Output Off · Preview only"
+        outputStatus.stringValue = "Keyboard output off"
+        outputStatus.isHidden = enabled
     }
 
     func updatePreview(_ held: HeldButtons, _ gesture: String?) {
@@ -286,7 +400,11 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         pressedMinus.stringValue = minusDown ? "⊖ Pressed" : "⊖ Released"
         pressedPlus.textColor = plusDown ? .controlAccentColor : .secondaryLabelColor
         pressedMinus.textColor = minusDown ? .controlAccentColor : .secondaryLabelColor
-        lastGesture.stringValue = showingActive ? latestGesture ?? "No gesture yet" : "Connect this controller to preview"
+        if selectedController?.isOffline == true {
+            lastGesture.stringValue = "Wake this controller to connect"
+        } else {
+            lastGesture.stringValue = showingActive ? latestGesture ?? "No gesture yet" : "Connect this controller to preview"
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

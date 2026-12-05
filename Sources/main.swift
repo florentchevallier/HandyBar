@@ -135,7 +135,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var pauseReason: ConnectionStatus?
     private let preferences: ControllerPreferences
     private let onControllersChange: ([ControllerChoice], UUID?) -> Void
-    private var tracker = ClickGestureTracker()
+    private var tracker = ClickGestureRouter()
     private var held: HeldButtons = .none
     private var lastReportedButtons: HeldButtons = .none
     private var gestureTimer: Timer?
@@ -169,6 +169,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         self.onStatusChange = onStatusChange
         self.keys = KeySender()
         super.init()
+        tracker.configure(holdDuration: preferences.holdDuration, chordsEnabled: preferences.chordsEnabled)
         central = CBCentralManager(delegate: self, queue: nil)
         // A silent controller must not leave the preview or repeats stuck.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -196,9 +197,9 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             held = buttons
             onPreview?(held, nil)
         }
-        let gesture = tracker.update(buttons, at: now)
-        if let gesture = gesture { perform(gesture) }
-        if changed || gesture != nil { scheduleHold() }
+        let gestures = tracker.update(buttons, at: now)
+        for gesture in gestures { perform(gesture) }
+        if changed || !gestures.isEmpty { scheduleHold() }
     }
 
     private func scheduleHold() {
@@ -212,7 +213,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 self.resetInput()
                 return
             }
-            if let gesture = self.tracker.advance(to: now) { self.perform(gesture) }
+            for gesture in self.tracker.advance(to: now) { self.perform(gesture) }
             self.scheduleHold()
         }
         gestureTimer = timer
@@ -233,7 +234,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         // Preserve repeating for a single hold without a custom hold action.
         guard shortcut == nil, let tap = fallback, options.repeatOn,
               held == (tap == .plus ? .plus : .minus) else { return }
-        let delay = max(0.05, options.repeatDelay - ClickGestureTracker.holdDuration)
+        let delay = max(0.05, options.repeatDelay - (tracker.holdDuration ?? 0))
         repeatTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             guard let self = self, self.repeatIsCurrent else { return }
             self.keys.tap(action)
@@ -253,6 +254,11 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func shortcutsDidChange(for controller: UUID) {
         if click?.identifier == controller { cancelGesture() }
+    }
+
+    func holdSettingsDidChange() {
+        tracker.configure(holdDuration: preferences.holdDuration, chordsEnabled: preferences.chordsEnabled)
+        cancelGesture()
     }
 
     func setOutputEnabled(_ enabled: Bool) {
@@ -318,6 +324,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
               discovered[id] != nil, id != click?.identifier else { return }
         pauseReason = nil
         preferences.preferred = id
+        preferences.preferredControllerName = discovered[id]?.choice.name
         if let current = click {
             queuedSelection = id
             resetInput()
@@ -419,6 +426,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         guard click == nil, pauseReason == nil else { return }
         if preferences.preferred == id {
+            preferences.preferredControllerName = name
             connectController(id)
         } else if preferences.preferred == nil {
             status = .choose
@@ -582,6 +590,7 @@ statusMenu.onOutput = { enabled in
 controllerWindow.onDisconnect = bridge.disconnectManually
 controllerWindow.onConnect = bridge.selectController
 controllerWindow.onEdit = bridge.shortcutsDidChange
+controllerWindow.onHoldSettingsChange = bridge.holdSettingsDidChange
 controllerWindow.onClose = { bridge.setPickerOpen(false) }
 func openControllers() {
     bridge.setPickerOpen(true)

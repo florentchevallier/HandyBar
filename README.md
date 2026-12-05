@@ -16,7 +16,7 @@ Early macOS version. Launch from Terminal and check the bicycle icon in the menu
 | Zwift Ride | Protocol decoded (see `docs/protocol.md`), not supported yet |
 | Zwift Click V2 | Unknown, log needed |
 
-Choose a Click and edit its keyboard shortcuts in **Controllers…** from the menu bar.
+Choose a Click and edit its keyboard shortcuts in **Controllers…** from the menu bar. The saved Click remains editable when it is offline. The build number appears at the bottom of the window.
 
 ## What it does now
 
@@ -27,7 +27,9 @@ Choose a Click and edit its keyboard shortcuts in **Controllers…** from the me
 - Use **Keyboard Output: On/Off** in the menu bar to send shortcuts to the frontmost app or pause keyboard output. HandyBar remembers your choice and stays connected while output is off.
 - In **Controllers…**, watch the two button states and the last recognized gesture and shortcut. The focused settings window previews gestures without injecting keys into its controls.
 - Each Click has six shortcut slots: tap and hold for each button, plus tap and hold for both together. By default "+" tap sends Up and "−" tap sends Down (`--swap` reverses the defaults). Both-button gestures start unassigned.
-- A tap fires on release. A hold fires at 300 ms. Press the second button before the first hold fires to start a combined gesture. The 300 ms timer for a combined hold starts once both buttons are down. One combined gesture consumes both presses.
+- In **Controllers…**, toggle **Hold** and **Dual clic (⊕ and ⊖)** above the shortcut grid for immediate effect. The Hold threshold defaults to 300 ms and accepts 50–5,000 ms. Click **Apply** to save the threshold. Inactive mappings are dimmed and remain editable.
+- With long presses enabled, a tap fires on release and a hold fires at the saved threshold. If both-button gestures are enabled, a combined hold is timed from when both buttons are down.
+- With long presses off, the optional two-button gesture uses a 50 ms window after the first press. Turn both options off for race mode: each button fires on press without a gesture timer.
 - An unassigned single hold uses its tap shortcut and repeats it by default. An assigned hold sends its own shortcut once.
 
 ## Build

@@ -78,6 +78,32 @@ final class ControllerPreferences {
         return true
     }
 
+    var holdsEnabled: Bool {
+        get { defaults.object(forKey: "holdsEnabled") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "holdsEnabled") }
+    }
+
+    var chordsEnabled: Bool {
+        get { defaults.object(forKey: "chordsEnabled") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "chordsEnabled") }
+    }
+
+    var holdMilliseconds: Int {
+        let saved = defaults.integer(forKey: "holdMilliseconds")
+        return (50...5000).contains(saved) ? saved : 300
+    }
+
+    var holdDuration: TimeInterval? {
+        holdsEnabled ? TimeInterval(holdMilliseconds) / 1000 : nil
+    }
+
+    func setHoldMilliseconds(_ input: String) -> Bool {
+        guard let value = Int(input.trimmingCharacters(in: .whitespacesAndNewlines)),
+              (50...5000).contains(value) else { return false }
+        defaults.set(value, forKey: "holdMilliseconds")
+        return true
+    }
+
     var outputEnabled: Bool {
         get { defaults.object(forKey: "outputEnabled") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "outputEnabled") }
@@ -86,6 +112,17 @@ final class ControllerPreferences {
     var preferred: UUID? {
         get { defaults.string(forKey: "preferredController").flatMap(UUID.init(uuidString:)) }
         set { defaults.set(newValue?.uuidString, forKey: "preferredController") }
+    }
+
+    var preferredControllerName: String? {
+        get { defaults.string(forKey: "preferredControllerName") }
+        set { defaults.set(newValue, forKey: "preferredControllerName") }
+    }
+
+    func controllerChoices(includingOffline controllers: [ControllerChoice]) -> [ControllerChoice] {
+        guard let id = preferred, !controllers.contains(where: { $0.id == id }) else { return controllers }
+        let offline = ControllerChoice(id: id, name: preferredControllerName ?? "Zwift Click", isOffline: true)
+        return [offline] + controllers
     }
 
     func shortcut(for button: ClickGesture, controller: UUID, swap: Bool) -> Shortcut? {
@@ -112,9 +149,13 @@ final class ControllerPreferences {
     }
 }
 
-struct ControllerChoice {
+struct ControllerChoice: Equatable {
     let id: UUID
     let name: String
 
-    var title: String { "\(name) · \(id.uuidString.suffix(8))" }
+    var isOffline = false
+
+    var title: String {
+        isOffline ? "\(name) · Offline" : "\(name) · \(id.uuidString.suffix(8))"
+    }
 }

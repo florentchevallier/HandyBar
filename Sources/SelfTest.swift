@@ -88,6 +88,30 @@ func runSelfTest() -> Int32 {
     check(t.advance(to: 12) == nil && t.update(.none, at: 12) == nil, "reset cancels the pending gesture")
     check(t.update(.plus, at: 13) == nil && t.update(.none, at: 13.1) == .plus, "next press works after reset")
 
+    var router = ClickGestureRouter()
+    router.configure(holdDuration: 0.6, chordsEnabled: true)
+    router.reset(waitForRelease: false)
+    check(router.update(.plus, at: 1).isEmpty && router.advance(to: 1.59).isEmpty &&
+          router.advance(to: 1.6) == [.longPlus], "custom hold threshold controls recognition")
+    router.configure(holdDuration: nil, chordsEnabled: true)
+    router.reset(waitForRelease: false)
+    check(router.update(.plus, at: 2).isEmpty && router.update(.both, at: 2.03) == [.both],
+          "fast single press still allows a chord inside the window")
+    check(router.update(.none, at: 2.20).isEmpty, "fast chord does not repeat on release")
+    check(router.update(.minus, at: 3).isEmpty && router.advance(to: 3.051) == [.minus],
+          "with holds off and chords on a tap fires after the short chord window")
+    router.configure(holdDuration: nil, chordsEnabled: false)
+    router.reset(waitForRelease: false)
+    check(router.update(.plus, at: 4) == [.plus] && router.deadline == nil, "race mode fires on press with no timer")
+    check(router.update(.both, at: 4.01) == [.minus], "race mode handles the second press independently")
+    check(router.update(.both, at: 5).isEmpty && router.update(.none, at: 5.1).isEmpty,
+          "race mode emits no repeats or release action")
+    check(router.update(.both, at: 6) == [.plus, .minus], "race mode handles both presses in one report")
+    router.configure(holdDuration: 0.3, chordsEnabled: false)
+    router.reset(waitForRelease: false)
+    check(router.update(.both, at: 7).isEmpty && router.advance(to: 7.31) == [.longPlus, .longMinus],
+          "with chords off, overlapping holds act independently")
+
     check(Shortcut.escape == Shortcut(code: 53, modifiers: 0, label: "Esc"), "Escape preset sends plain Escape")
     check(!Shortcut.escape.switchesApplications, "Escape uses regular keyboard output")
     check(Shortcut.commandTab.title == "⌘Tab", "Command-Tab preset label")
@@ -104,6 +128,15 @@ func runSelfTest() -> Int32 {
         check(preferences.preferred == nil, "first launch has no preferred controller")
         preferences.preferred = first
         check(ControllerPreferences(defaults: defaults).preferred == first, "chosen controller can be reloaded")
+        let offline = preferences.controllerChoices(includingOffline: [])
+        check(offline.first?.id == first && offline.first?.title == "Zwift Click · Offline",
+              "previously saved controllers remain editable without a discovery report")
+        preferences.preferredControllerName = "Zwift Click Test"
+        check(preferences.controllerChoices(includingOffline: []).first?.title == "Zwift Click Test · Offline",
+              "offline row uses the saved advertised name")
+        let detected = ControllerChoice(id: first, name: "Zwift Click Test")
+        check(preferences.controllerChoices(includingOffline: [detected]) == [detected],
+              "discovery replaces the offline row without duplicating its identifier")
         check(preferences.shortcut(for: .plus, controller: first, swap: false) == .arrow(up: true), "plus defaults to Up")
         check(preferences.shortcut(for: .minus, controller: first, swap: true) == .arrow(up: true), "swap reverses default arrows")
         let shortcut = Shortcut(code: 40, modifiers: 0x120000, label: "K")
@@ -120,6 +153,16 @@ func runSelfTest() -> Int32 {
         check(!preferences.setIdleMinutes("0") && !preferences.setIdleMinutes("1441") &&
               !preferences.setIdleMinutes("2.5") && reloaded.idleMinutes == 90, "invalid input preserves the saved timeout")
         check(preferences.setIdleMinutes("1440") && reloaded.idleMinutes == 1440, "twenty-four hours is supported")
+        check(preferences.holdsEnabled && preferences.chordsEnabled && preferences.holdMilliseconds == 300,
+              "existing preferences default to holds and chords at 300 ms")
+        check(preferences.setHoldMilliseconds("650") && reloaded.holdDuration == 0.65,
+              "custom hold threshold is saved")
+        check(!preferences.setHoldMilliseconds("49") && reloaded.holdMilliseconds == 650,
+              "invalid hold threshold leaves saved value intact")
+        preferences.holdsEnabled = false
+        preferences.chordsEnabled = false
+        check(reloaded.holdDuration == nil && !reloaded.chordsEnabled, "gesture toggles persist independently")
+
         check(preferences.outputEnabled, "keyboard output defaults to on")
         preferences.outputEnabled = false
         check(!reloaded.outputEnabled, "output off is remembered")

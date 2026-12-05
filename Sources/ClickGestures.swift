@@ -36,6 +36,10 @@ enum ClickGesture: String, CaseIterable {
         }
     }
 
+    var isChord: Bool { self == .both || self == .longBoth }
+
+    var isHold: Bool { self == .longPlus || self == .longMinus || self == .longBoth }
+
     var singleTapFallback: ClickGesture? {
         switch self {
         case .longPlus: return .plus
@@ -55,7 +59,15 @@ enum ClickGesture: String, CaseIterable {
 }
 
 struct ClickGestureTracker {
-    static let holdDuration = 0.3
+    static let fastChordWindow: TimeInterval = 0.05
+    var holdDuration: TimeInterval? = 0.3
+    private let chordWindow: TimeInterval
+
+    init(chordWindow: TimeInterval = ClickGestureTracker.fastChordWindow) {
+        self.chordWindow = chordWindow
+    }
+
+    private var recognitionDelay: TimeInterval { holdDuration ?? chordWindow }
 
     private enum Phase {
         case idle
@@ -65,33 +77,53 @@ struct ClickGestureTracker {
 
     // A held button on the first packet may be the press that woke the Click.
     private var phase: Phase = .consumed
+    private var fastTapButtons: HeldButtons?
 
     var deadline: TimeInterval? {
         guard case let .pending(_, start) = phase else { return nil }
-        return start + Self.holdDuration
+        return start + recognitionDelay
     }
 
     mutating func reset(waitForRelease: Bool = true) {
         phase = waitForRelease ? .consumed : .idle
+        fastTapButtons = nil
     }
 
     mutating func advance(to now: TimeInterval) -> ClickGesture? {
         guard case let .pending(buttons, start) = phase,
-              now >= start + Self.holdDuration else { return nil }
+              now >= start + recognitionDelay else { return nil }
         phase = .consumed
-        return ClickGesture(buttons: buttons, long: true)
+        if holdDuration == nil, buttons != .both { fastTapButtons = buttons }
+        return ClickGesture(buttons: buttons, long: holdDuration != nil)
     }
 
     mutating func update(_ buttons: HeldButtons, at now: TimeInterval) -> ClickGesture? {
         let hold = advance(to: now)
         switch phase {
         case .consumed:
-            if buttons == .none { phase = .idle }
+            if buttons == .none {
+                phase = .idle
+                fastTapButtons = nil
+            } else if let previous = fastTapButtons, buttons != previous {
+                fastTapButtons = nil
+                if buttons != .both { phase = .pending(buttons, now) }
+            }
         case .idle:
-            if buttons != .none { phase = .pending(buttons, now) }
+            if holdDuration == nil, buttons == .both {
+                phase = .consumed
+                return .both
+            }
+            if buttons != .none {
+                phase = .pending(buttons, now)
+                return advance(to: now)
+            }
         case let .pending(current, _):
             if buttons == current { break }
             if current != .both, buttons == .both {
+                if holdDuration == nil {
+                    phase = .consumed
+                    return .both
+                }
                 // A chord begins once both buttons are down.
                 phase = .pending(.both, now)
             } else {
@@ -107,5 +139,45 @@ struct ClickGestureTracker {
             }
         }
         return hold
+    }
+}
+
+/// Route snapshots through the chord recognizer or through two independent buttons.
+struct ClickGestureRouter {
+    private var combined = ClickGestureTracker()
+    private var plus = ClickGestureTracker(chordWindow: 0)
+    private var minus = ClickGestureTracker(chordWindow: 0)
+    private var chordsEnabled = true
+
+    var holdDuration: TimeInterval? { combined.holdDuration }
+
+    var deadline: TimeInterval? {
+        chordsEnabled ? combined.deadline : [plus.deadline, minus.deadline].compactMap { $0 }.min()
+    }
+
+    mutating func configure(holdDuration: TimeInterval?, chordsEnabled: Bool) {
+        self.chordsEnabled = chordsEnabled
+        combined.holdDuration = holdDuration
+        plus.holdDuration = holdDuration
+        minus.holdDuration = holdDuration
+    }
+
+    mutating func reset(waitForRelease: Bool = true) {
+        combined.reset(waitForRelease: waitForRelease)
+        plus.reset(waitForRelease: waitForRelease)
+        minus.reset(waitForRelease: waitForRelease)
+    }
+
+    mutating func advance(to now: TimeInterval) -> [ClickGesture] {
+        if chordsEnabled { return [combined.advance(to: now)].compactMap { $0 } }
+        return [plus.advance(to: now), minus.advance(to: now)].compactMap { $0 }
+    }
+
+    mutating func update(_ buttons: HeldButtons, at now: TimeInterval) -> [ClickGesture] {
+        if chordsEnabled { return [combined.update(buttons, at: now)].compactMap { $0 } }
+        return [
+            plus.update(buttons.hasPlus ? .plus : .none, at: now),
+            minus.update(buttons.hasMinus ? .minus : .none, at: now)
+        ].compactMap { $0 }
     }
 }

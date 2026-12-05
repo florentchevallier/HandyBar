@@ -58,3 +58,10 @@ One section per delivery, newest last.
 - Pause automatic reconnect after a manual or idle disconnect until the user chooses Connect. Disable connection actions while a Bluetooth connection or disconnection is in progress.
 - Place Connect and Disconnect below the menu battery row. Group shortcut assignments by button with separate Tap and Hold columns. Use ⊕ and ⊖ for button labels in the window.
 - Use compact, centered columns with larger shortcut controls and button symbols.
+
+## h10 — Configurable gestures and race mode (2026-12-05)
+- Save separate toggles for long presses and both-button gestures. Keep both enabled and the 300 ms hold threshold by default, with a configurable range of 50–5,000 ms.
+- With only both-button gestures enabled, allow a 50 ms window to catch the second press. With both options off, dispatch each button on its press with no recognition timer.
+- Put Hold and Dual clic (⊕ and ⊖) above the mapping grid and apply toggles immediately. Save the Hold threshold separately with Apply and show the saved value. Dim inactive mappings while allowing edits.
+- Keep the preferred Click and its shortcuts available offline. Show the numbered build, author credit, and repository link in the window footer. Store the build number in the embedded Info.plist and increment it for each validated version.
+- Organize Controllers into Device configuration, Commands, and Auto-disconnect. Explain focused-window preview in a tooltip and show a status line only when keyboard output is off.
