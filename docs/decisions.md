@@ -52,3 +52,9 @@ One section per delivery, newest last.
 - Default to 20 minutes. Let users enter any whole number from 1 to 1,440 minutes in Controllers and save it globally.
 - Apply changes to the current connection using the time of its last button activity. Invalid values leave the saved timeout intact.
 - Confirm the saved timeout by displaying its value next to Apply.
+
+## h9 — Connect and disconnect controls (2026-12-05)
+- Offer Connect and Disconnect in both the menu and Controllers. The menu targets the preferred Click and opens the picker when none is saved. The picker targets its selected device.
+- Pause automatic reconnect after a manual or idle disconnect until the user chooses Connect. Disable connection actions while a Bluetooth connection or disconnection is in progress.
+- Place Connect and Disconnect below the menu battery row. Group shortcut assignments by button with separate Tap and Hold columns. Use ⊕ and ⊖ for button labels in the window.
+- Use compact, centered columns with larger shortcut controls and button symbols.

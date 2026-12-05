@@ -132,7 +132,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var pickerOpen = false
     private var switching = false
     private var idleTimeout = ControllerIdleTimeout()
-    private var idlePaused = false
+    private var pauseReason: ConnectionStatus?
     private let preferences: ControllerPreferences
     private let onControllersChange: ([ControllerChoice], UUID?) -> Void
     private var tracker = ClickGestureTracker()
@@ -178,7 +178,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 self.resetInput()
             }
             if self.idleTimeout.hasExpired(at: now, afterMinutes: self.preferences.idleMinutes) {
-                self.pauseForInactivity()
+                self.pauseConnection(reason: .idle)
             }
         }
     }
@@ -279,11 +279,11 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if open {
             publishControllers()
             scan()
-        } else if (click != nil || idlePaused), central.state == .poweredOn {
+        } else if (click != nil || pauseReason != nil), central.state == .poweredOn {
             if central.isScanning { central.stopScan() }
             discovered = discovered.filter {
                 $0.key == click?.identifier || $0.key == queuedSelection ||
-                    (idlePaused && $0.key == preferences.preferred)
+                    (pauseReason != nil && $0.key == preferences.preferred)
             }
         }
     }
@@ -302,13 +302,13 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func scan() {
         guard !stopping, central.state == .poweredOn else { return }
         if click == nil {
-            if idlePaused {
-                status = .idle
+            if let pauseReason = pauseReason {
+                status = pauseReason
             } else {
                 status = preferences.preferred == nil && !discovered.isEmpty ? .choose : .scanning
             }
         }
-        if (pickerOpen || (click == nil && !idlePaused)), !central.isScanning {
+        if (pickerOpen || (click == nil && pauseReason == nil)), !central.isScanning {
             central.scanForPeripherals(withServices: nil, options: nil)
         }
     }
@@ -316,7 +316,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func selectController(_ id: UUID) {
         guard !stopping, central.state == .poweredOn,
               discovered[id] != nil, id != click?.identifier else { return }
-        idlePaused = false
+        pauseReason = nil
         preferences.preferred = id
         if let current = click {
             queuedSelection = id
@@ -333,14 +333,38 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
 
-    private func pauseForInactivity() {
+    func togglePreferredConnection() -> Bool {
+        guard status.allowsConnectionAction else { return true }
+        if status == .connected {
+            disconnectManually()
+            return true
+        }
+        guard let id = preferences.preferred else { return false }
+        if discovered[id] != nil {
+            selectController(id)
+        } else {
+            pauseReason = nil
+            scan()
+        }
+        return true
+    }
+
+    func disconnectManually() {
+        pauseConnection(reason: .manual)
+    }
+
+    private func pauseConnection(reason: ConnectionStatus) {
         guard !stopping, !switching, status == .connected, let current = click else { return }
-        idlePaused = true
+        pauseReason = reason
         switching = true
         idleTimeout.reset()
         resetInput()
-        status = .idle
-        say("Disconnecting the Click after \(preferences.idleMinutes) min without button activity.")
+        status = .disconnecting
+        if reason == .idle {
+            say("Disconnecting the Click after \(preferences.idleMinutes) min without button activity.")
+        } else {
+            say("Disconnecting the Click manually.")
+        }
         central.cancelPeripheralConnection(current)
     }
 
@@ -393,7 +417,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             discovered[id] = (peripheral, ControllerChoice(id: id, name: name))
             publishControllers()
         }
-        guard click == nil, !idlePaused else { return }
+        guard click == nil, pauseReason == nil else { return }
         if preferences.preferred == id {
             connectController(id)
         } else if preferences.preferred == nil {
@@ -438,7 +462,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func lost() {
         let next = queuedSelection
         queuedSelection = nil
-        if !idlePaused, let id = click?.identifier { discovered[id] = nil }
+        if pauseReason == nil, let id = click?.identifier { discovered[id] = nil }
         resetController()
         if let next = next, discovered[next] != nil, central.state == .poweredOn {
             connectController(next)
@@ -555,13 +579,19 @@ statusMenu.onOutput = { enabled in
     bridge.setOutputEnabled(enabled)
     controllerWindow.updateOutput(enabled)
 }
+controllerWindow.onDisconnect = bridge.disconnectManually
 controllerWindow.onConnect = bridge.selectController
 controllerWindow.onEdit = bridge.shortcutsDidChange
 controllerWindow.onClose = { bridge.setPickerOpen(false) }
-statusMenu.onControllers = {
+func openControllers() {
     bridge.setPickerOpen(true)
     application.activate(ignoringOtherApps: true)
     controllerWindow.makeKeyAndOrderFront(nil)
+}
+
+statusMenu.onControllers = openControllers
+statusMenu.onConnectionAction = {
+    if !bridge.togglePreferredConnection() { openControllers() }
 }
 
 var quitRequested = false

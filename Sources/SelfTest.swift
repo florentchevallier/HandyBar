@@ -44,6 +44,11 @@ func runSelfTest() -> Int32 {
     check(ConnectionStatus.connected.batteryTitle(level: nil) == "Battery: —", "unknown battery is displayed while connected")
     check(ConnectionStatus.scanning.batteryTitle(level: 90) == nil, "battery row is hidden while disconnected")
 
+    check(ConnectionStatus.connected.connectionActionTitle == "Disconnect", "connected controller offers Disconnect")
+    check(ConnectionStatus.manual.connectionActionTitle == "Connect" && ConnectionStatus.manual.allowsConnectionAction, "manual disconnect offers Connect")
+    check(ConnectionStatus.idle.allowsConnectionAction, "inactivity disconnect offers Connect")
+    check(!ConnectionStatus.connecting.allowsConnectionAction && !ConnectionStatus.disconnecting.allowsConnectionAction, "connection actions wait for a Bluetooth transition")
+
     var idle = ControllerIdleTimeout()
     check(!idle.hasExpired(at: 2000, afterMinutes: 20), "idle timeout starts disarmed")
     idle.recordActivity(at: 10)

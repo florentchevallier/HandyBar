@@ -20,6 +20,8 @@ Choose a Click and edit its keyboard shortcuts in **Controllers…** from the me
 
 ## What it does now
 
+- Choose **Disconnect** below the connection status in the menu or beside the active Click in **Controllers…**. This pauses automatic reconnect. Use **Connect** in either place to resume. The menu uses the saved Click or opens the picker if none is saved.
+
 - After 20 minutes without a button change by default, HandyBar disconnects the Click and pauses automatic reconnect. In **Controllers…**, set **Disconnect after** to any whole number from 1 to 1,440 minutes and choose **Apply**. To resume, wake the Click, open **Controllers…**, and click **Connect**.
 
 - Use **Keyboard Output: On/Off** in the menu bar to send shortcuts to the frontmost app or pause keyboard output. HandyBar remembers your choice and stays connected while output is off.

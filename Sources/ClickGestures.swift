@@ -27,12 +27,12 @@ enum ClickGesture: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .plus: return "+ Tap"
-        case .minus: return "− Tap"
-        case .longPlus: return "+ Hold"
-        case .longMinus: return "− Hold"
-        case .both: return "+ and − Tap"
-        case .longBoth: return "+ and − Hold"
+        case .plus: return "⊕ Tap"
+        case .minus: return "⊖ Tap"
+        case .longPlus: return "⊕ Hold"
+        case .longMinus: return "⊖ Hold"
+        case .both: return "⊕ and ⊖ Tap"
+        case .longBoth: return "⊕ and ⊖ Hold"
         }
     }
 

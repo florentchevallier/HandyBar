@@ -22,9 +22,11 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private var capturing: ClickGesture?
     private var monitor: Any?
     private var activeID: UUID?
+    private var connection: ConnectionStatus = .starting
     private let preferences: ControllerPreferences
     private let swap: Bool
 
+    var onDisconnect: (() -> Void)?
     var onConnect: ((UUID) -> Void)?
     var onClose: (() -> Void)?
     var onEdit: ((UUID) -> Void)?
@@ -64,15 +66,37 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         let picker = NSStackView(views: [devices, connect])
         let preview = NSStackView(views: [pressedPlus, pressedMinus])
         preview.spacing = 16
-        let rows: [[NSView]] = ClickGesture.allCases.map { gesture in
+        func shortcutButton(_ gesture: ClickGesture) -> NSButton {
             let button = NSButton(title: "", target: self, action: #selector(recordShortcut(_:)))
+            button.font = .systemFont(ofSize: 17)
+            NSLayoutConstraint.activate([
+                button.widthAnchor.constraint(equalToConstant: 94),
+                button.heightAnchor.constraint(equalToConstant: 30)
+            ])
+            button.setAccessibilityLabel(gesture.title)
             shortcutButtons[gesture] = button
-            return [NSTextField(labelWithString: gesture.title), button]
+            return button
         }
-        let mappings = NSGridView(views: rows)
-        mappings.columnSpacing = 18
+
+        func buttonLabel(_ title: String) -> NSTextField {
+            let label = NSTextField(labelWithString: title)
+            label.font = .systemFont(ofSize: 20, weight: .medium)
+            return label
+        }
+
+        let mappings = NSGridView(views: [
+            [NSGridCell.emptyContentView, NSTextField(labelWithString: "Tap"), NSTextField(labelWithString: "Hold")],
+            [buttonLabel("⊕"), shortcutButton(.plus), shortcutButton(.longPlus)],
+            [buttonLabel("⊖"), shortcutButton(.minus), shortcutButton(.longMinus)],
+            [buttonLabel("⊕ and ⊖"), shortcutButton(.both), shortcutButton(.longBoth)]
+        ])
+        mappings.columnSpacing = 14
         mappings.rowSpacing = 4
-        mappings.column(at: 1).xPlacement = .leading
+        for index in 0..<mappings.numberOfColumns {
+            let column = mappings.column(at: index)
+            column.width = 100
+            column.xPlacement = .center
+        }
         let captureControls = NSStackView(views: [captureHint, commandTab, escape])
         let content = NSStackView(views: [picker, status, battery, preview, lastGesture, outputStatus,
                                           mappings, captureControls, reset, idleSettings])
@@ -134,6 +158,8 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     }
 
     func updateConnection(_ connection: ConnectionStatus, controllerName: String?, batteryLevel: Int?) {
+        self.connection = connection
+        refreshConnectionButton()
         status.stringValue = connection.title(controllerName: controllerName)
         let title = connection.batteryTitle(level: batteryLevel)
         battery.stringValue = title ?? ""
@@ -149,7 +175,11 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     @objc private func connectSelected() {
         guard let id = selectedID else { return }
         stopCapture()
-        onConnect?(id)
+        if connection == .connected, id == activeID {
+            onDisconnect?()
+        } else {
+            onConnect?(id)
+        }
     }
 
     @objc private func recordShortcut(_ sender: NSButton) {
@@ -212,10 +242,16 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         captureHint.stringValue = "Click a shortcut, then press the new keys."
     }
 
+    private func refreshConnectionButton() {
+        let connectsToActive = selectedID != nil && selectedID == activeID
+        connect.title = connectsToActive ? connection.connectionActionTitle : "Connect"
+        connect.isEnabled = selectedID != nil && connection.allowsConnectionAction
+    }
+
     private func refreshShortcuts() {
         let id = selectedID
         devices.isEnabled = !choices.isEmpty
-        connect.isEnabled = id != nil && id != activeID
+        refreshConnectionButton()
         reset.isEnabled = id != nil
         for (gesture, button) in shortcutButtons {
             button.isEnabled = id != nil
@@ -246,8 +282,8 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         let showingActive = selectedID != nil && selectedID == activeID
         let plusDown = showingActive && held.hasPlus
         let minusDown = showingActive && held.hasMinus
-        pressedPlus.stringValue = plusDown ? "+ Pressed" : "+ Released"
-        pressedMinus.stringValue = minusDown ? "− Pressed" : "− Released"
+        pressedPlus.stringValue = plusDown ? "⊕ Pressed" : "⊕ Released"
+        pressedMinus.stringValue = minusDown ? "⊖ Pressed" : "⊖ Released"
         pressedPlus.textColor = plusDown ? .controlAccentColor : .secondaryLabelColor
         pressedMinus.textColor = minusDown ? .controlAccentColor : .secondaryLabelColor
         lastGesture.stringValue = showingActive ? latestGesture ?? "No gesture yet" : "Connect this controller to preview"

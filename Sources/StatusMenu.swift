@@ -5,12 +5,25 @@ enum ConnectionStatus: String {
     case scanning = "Looking for controller…"
     case choose = "Choose a controller in Controllers…"
     case idle = "Disconnected · Inactivity"
+    case manual = "Disconnected · Manually"
+    case disconnecting = "Disconnecting…"
     case connecting = "Connecting…"
     case connected = "Controller connected"
     case bluetoothOff = "Bluetooth is off"
     case unauthorized = "Bluetooth access denied"
     case unsupported = "Bluetooth LE unavailable"
     case unavailable = "Bluetooth unavailable"
+
+    var allowsConnectionAction: Bool {
+        switch self {
+        case .scanning, .choose, .idle, .manual, .connected: return true
+        default: return false
+        }
+    }
+
+    var connectionActionTitle: String {
+        self == .connected ? "Disconnect" : "Connect"
+    }
 
     func title(controllerName: String?) -> String {
         guard self == .connected, let name = controllerName else { return rawValue }
@@ -31,9 +44,11 @@ final class StatusMenu: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let status = NSMenuItem(title: ConnectionStatus.starting.rawValue, action: nil, keyEquivalent: "")
     private let battery = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let connectionAction = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let outputToggle = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var outputEnabled: Bool
     var onOutput: ((Bool) -> Void)?
+    var onConnectionAction: (() -> Void)?
     var onControllers: (() -> Void)?
     private let onQuit: () -> Void
 
@@ -54,8 +69,11 @@ final class StatusMenu: NSObject {
         let menu = NSMenu()
         status.isEnabled = false
         menu.addItem(status)
+        connectionAction.target = self
+        connectionAction.action = #selector(toggleConnection)
         battery.isEnabled = false
         menu.addItem(battery)
+        menu.addItem(connectionAction)
         outputToggle.target = self
         outputToggle.action = #selector(toggleOutput)
         menu.addItem(outputToggle)
@@ -73,6 +91,8 @@ final class StatusMenu: NSObject {
 
     func update(_ connection: ConnectionStatus, controllerName: String?, batteryLevel: Int?) {
         status.title = connection.title(controllerName: controllerName)
+        connectionAction.title = connection.connectionActionTitle
+        connectionAction.isHidden = !connection.allowsConnectionAction
         let batteryTitle = connection.batteryTitle(level: batteryLevel)
         battery.title = batteryTitle ?? ""
         battery.isHidden = batteryTitle == nil
@@ -91,6 +111,10 @@ final class StatusMenu: NSObject {
         outputEnabled.toggle()
         updateOutput()
         onOutput?(outputEnabled)
+    }
+
+    @objc private func toggleConnection() {
+        onConnectionAction?()
     }
 
     @objc private func openControllers() {
