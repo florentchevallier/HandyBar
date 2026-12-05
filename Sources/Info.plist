@@ -5,9 +5,15 @@
 	<key>CFBundleIdentifier</key>
 	<string>local.handybar</string>
 	<key>CFBundleVersion</key>
-	<string>10</string>
+	<string>11</string>
 	<key>CFBundleName</key>
+	<string>HandyBar</string>
+	<key>CFBundleExecutable</key>
 	<string>handybar</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>HandyBar reads the buttons of your handlebar controller.</string>
 </dict>

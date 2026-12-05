@@ -65,3 +65,7 @@ One section per delivery, newest last.
 - Put Hold and Dual clic (⊕ and ⊖) above the mapping grid and apply toggles immediately. Save the Hold threshold separately with Apply and show the saved value. Dim inactive mappings while allowing edits.
 - Keep the preferred Click and its shortcuts available offline. Show the numbered build, author credit, and repository link in the window footer. Store the build number in the embedded Info.plist and increment it for each validated version.
 - Organize Controllers into Device configuration, Commands, and Auto-disconnect. Explain focused-window preview in a tooltip and show a status line only when keyboard output is off.
+
+## h11 — Finder-launchable macOS app (2026-12-05)
+- Package the tested executable as HandyBar.app and retain the Terminal executable for logs and self-tests. Use a single Info.plist and keep the existing local.handybar identifier for preferences.
+- Keep the app in the menu bar and document the first-launch permissions. Update checking is scheduled for a later build with downloadable releases.

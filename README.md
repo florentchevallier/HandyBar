@@ -8,7 +8,7 @@ Many indoor cycling apps can be driven from the keyboard but do not read every h
 
 ## Status
 
-Early macOS version. Launch from Terminal and check the bicycle icon in the menu bar for the connected controller name and battery level.
+Early macOS version. Open HandyBar.app and check the bicycle icon in the menu bar for the connected controller name and battery level.
 
 | Controller | Status |
 |---|---|
@@ -40,18 +40,18 @@ Needs macOS and the Command Line Tools (`xcode-select --install`). No Xcode proj
 sh build.sh
 ```
 
-This compiles `handybar` at the root of the repository (ignored by git) and runs its self-test.
+This compiles `handybar`, runs its self-test, and packages `HandyBar.app` in the repository folder. Both outputs are ignored by Git.
 
 ## Use
 
 1. Make sure no other app is connected to the controller: it accepts only one connection.
-2. In Terminal, run `./handybar`.
+2. Open **HandyBar.app** in Finder. You can move it to **Applications** if you prefer. For Terminal logs, run `./handybar` instead. Quit the other instance before switching launch methods.
 3. Press a button on the Click to wake it. Open **Controllers…**, select your Click and click **Connect**. If two appear under the same name, wake just the one you want first. The suffix distinguishes their Bluetooth identifiers. HandyBar remembers your selection and reconnects when it sees that Click again.
 4. Click a shortcut value, then press a key or a combination with Shift, Control, Option or Command. Choose **Use ⌘Tab** or **Use Esc** to assign either shortcut directly. Delete restores the default for that gesture and Esc cancels recording. **Reset Shortcuts** restores all six defaults for the selected Click.
 5. Bring the app you want to control to the front and turn keyboard output on.
 6. Choose **Quit HandyBar** from the menu bar icon or press Ctrl-C in Terminal.
 
-The first time, macOS asks for two permissions, given to Terminal (the app that runs HandyBar):
+On first launch, grant the permissions macOS requests for HandyBar. If you run `./handybar` directly, grant them to the terminal app if prompted:
 - **Bluetooth**, to read the controller;
 - **Accessibility** (System Settings > Privacy & Security > Accessibility), to send keys to another app. Start HandyBar again once it is allowed.
 
@@ -59,7 +59,7 @@ All options: `./handybar --help`.
 
 ### If the keys do not reach the app
 
-Check that keyboard output is on, the destination app is in front, and Terminal has Accessibility permission. Use the Controllers window to confirm which gesture and shortcut HandyBar recognized.
+Check that keyboard output is on, the destination app is in front, and the launcher has Accessibility permission. Use the Controllers window to confirm which gesture and shortcut HandyBar recognized.
 
 ## Files
 
@@ -70,7 +70,7 @@ Check that keyboard output is on, the destination app is in front, and Terminal 
 - `Sources/ControllerWindow.swift`: native controller picker and shortcut recorder.
 - `Sources/Shortcuts.swift`: keyboard shortcuts and per-controller preferences.
 - `Sources/main.swift`: Bluetooth (CoreBluetooth), keys (CGEvent), options.
-- `Sources/Info.plist`: embedded in the binary, gives the Bluetooth usage text.
+- `Sources/Info.plist`: provides the bundle identity, build number, and Bluetooth usage text for both launch methods.
 - `docs/protocol.md`: what is known about each controller.
 - `docs/decisions.md`: decisions and history, one section per delivery.
 

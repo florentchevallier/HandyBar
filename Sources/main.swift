@@ -403,7 +403,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             say("Bluetooth is off.")
         case .unauthorized:
             status = .unauthorized
-            say("Bluetooth not allowed: System Settings > Privacy & Security > Bluetooth, allow Terminal (or the app running handybar).")
+            say("Bluetooth not allowed: System Settings > Privacy & Security > Bluetooth, allow HandyBar or the Terminal app used to launch it.")
         case .unsupported:
             status = .unsupported
             say("This Mac has no usable Bluetooth LE.")
@@ -569,7 +569,7 @@ let options = parseOptions(arguments)
 // Sending keys to another app needs the Accessibility permission (macOS asks once).
 let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
 if !AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary) {
-    say("Accessibility not allowed yet: System Settings > Privacy & Security > Accessibility, allow Terminal (or the app running handybar), then start handybar again.")
+    say("Accessibility not allowed yet: System Settings > Privacy & Security > Accessibility, allow HandyBar or the Terminal app used to launch it, then start handybar again.")
 }
 
 let application = NSApplication.shared

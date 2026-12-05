@@ -1,6 +1,5 @@
 #!/bin/sh
-# Builds handybar with the Command Line Tools (no Xcode project, no dependency),
-# then runs its self-test.
+# Builds the command-line executable and macOS app with the Command Line Tools.
 set -e
 cd "$(dirname "$0")"
 swiftc -O -swift-version 5 \
@@ -9,4 +8,8 @@ swiftc -O -swift-version 5 \
   -o handybar \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Sources/Info.plist
 ./handybar --self-test
-echo "Built: $(pwd)/handybar"
+mkdir -p HandyBar.app/Contents/MacOS
+cp Sources/Info.plist HandyBar.app/Contents/Info.plist
+cp handybar HandyBar.app/Contents/MacOS/handybar
+echo "Built: $(pwd)/HandyBar.app"
+echo "Terminal executable: $(pwd)/handybar"

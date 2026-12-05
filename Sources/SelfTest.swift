@@ -11,6 +11,10 @@ func runSelfTest() -> Int32 {
         if ok { print("ok    \(label)") } else { failures += 1; print("FAIL  \(label)") }
     }
 
+    check(Bundle.main.bundleIdentifier == "local.handybar", "launcher uses the existing preferences identifier")
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    check((build.flatMap(Int.init) ?? 0) > 0, "launcher exposes a numeric build number")
+
     // Field decoding
     check(clickFields([0x37, 0x08, 0x01, 0x10, 0x01]) == [1: 1, 2: 1], "fields of a rest message")
     check(clickFields([0x19, 0x10, 0xac, 0x02]) == [2: 300], "multi-byte integer (300)")
