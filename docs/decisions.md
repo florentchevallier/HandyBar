@@ -69,3 +69,7 @@ One section per delivery, newest last.
 ## h11 — Finder-launchable macOS app (2026-12-05)
 - Package the tested executable as HandyBar.app and retain the Terminal executable for logs and self-tests. Use a single Info.plist and keep the existing local.handybar identifier for preferences.
 - Keep the app in the menu bar and document the first-launch permissions. Update checking is scheduled for a later build with downloadable releases.
+
+## h12 — Opt-in Sparkle updates (2026-12-05)
+- Keep the ordinary build and Terminal executable independent of Sparkle. An explicitly configured Finder build embeds the framework, an HTTPS appcast URL and a public EdDSA key.
+- Use Sparkle's standard update dialog, a daily discovery interval, verification before extraction, and user-confirmed installation. Keep the signing key outside the repository.

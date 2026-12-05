@@ -89,6 +89,13 @@ final class StatusMenu: NSObject {
         update(.starting, controllerName: nil, batteryLevel: nil)
     }
 
+    func addUpdateCommand(target: AnyObject, action: Selector) {
+        guard let menu = item.menu else { return }
+        let updates = NSMenuItem(title: "Check for Updates…", action: action, keyEquivalent: "")
+        updates.target = target
+        menu.insertItem(updates, at: menu.numberOfItems - 1)
+    }
+
     func update(_ connection: ConnectionStatus, controllerName: String?, batteryLevel: Int?) {
         status.title = connection.title(controllerName: controllerName)
         connectionAction.title = connection.connectionActionTitle

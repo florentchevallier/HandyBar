@@ -42,6 +42,21 @@ sh build.sh
 
 This compiles `handybar`, runs its self-test, and packages `HandyBar.app` in the repository folder. Both outputs are ignored by Git.
 
+### Optional Sparkle updates
+
+The standard build requires no Sparkle files. For an update-enabled app, download and extract Sparkle 2.9.0 from [its releases](https://github.com/sparkle-project/Sparkle/releases/tag/2.9.0), then run its `bin/generate_keys` tool. Keep the private key in your Keychain. Pass only the public key to the build.
+
+```sh
+SPARKLE_DIR=/path/to/extracted/Sparkle \
+HANDYBAR_APPCAST_URL=https://example.com/appcast.xml \
+HANDYBAR_SPARKLE_PUBLIC_KEY=base64_public_key \
+sh build.sh
+```
+
+Replace the example URL with your published HTTPS appcast. This enables **Check for Updates…** in the Finder app and schedules a daily check. Sparkle verifies the downloaded archive before extraction. It only installs updates after user confirmation. The Terminal executable remains available without Sparkle.
+
+To publish a test update, increase `CFBundleVersion`, rebuild with the same feed and public key, and archive the complete app with `ditto -c -k --keepParent HandyBar.app HandyBar.zip`. Use Sparkle's `bin/sign_update HandyBar.zip` and use the emitted signature and length in the appcast enclosure. Use the higher build number as `sparkle:version`. Host the ZIP and appcast over HTTPS, then check for updates from an older update-enabled build. For a first installation from GitHub, macOS may still warn about a build without Apple Developer ID signing and notarization.
+
 ## Use
 
 1. Make sure no other app is connected to the controller: it accepts only one connection.
