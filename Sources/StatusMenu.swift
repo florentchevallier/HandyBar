@@ -4,12 +4,23 @@ enum ConnectionStatus: String {
     case starting = "Starting Bluetooth…"
     case scanning = "Looking for controller…"
     case choose = "Choose a controller in Controllers…"
+    case idle = "Disconnected · Inactivity"
     case connecting = "Connecting…"
     case connected = "Controller connected"
     case bluetoothOff = "Bluetooth is off"
     case unauthorized = "Bluetooth access denied"
     case unsupported = "Bluetooth LE unavailable"
     case unavailable = "Bluetooth unavailable"
+
+    func title(controllerName: String?) -> String {
+        guard self == .connected, let name = controllerName else { return rawValue }
+        return "\(name) connected"
+    }
+
+    func batteryTitle(level: Int?) -> String? {
+        guard self == .connected else { return nil }
+        return level.map { "Battery: \($0)%" } ?? "Battery: —"
+    }
 
     func confirmsConnection(with message: ClickMessage) -> Bool {
         self == .connecting && message != .other
@@ -19,6 +30,7 @@ enum ConnectionStatus: String {
 final class StatusMenu: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let status = NSMenuItem(title: ConnectionStatus.starting.rawValue, action: nil, keyEquivalent: "")
+    private let battery = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let outputToggle = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var outputEnabled: Bool
     var onOutput: ((Bool) -> Void)?
@@ -42,6 +54,8 @@ final class StatusMenu: NSObject {
         let menu = NSMenu()
         status.isEnabled = false
         menu.addItem(status)
+        battery.isEnabled = false
+        menu.addItem(battery)
         outputToggle.target = self
         outputToggle.action = #selector(toggleOutput)
         menu.addItem(outputToggle)
@@ -54,12 +68,14 @@ final class StatusMenu: NSObject {
         quit.target = self
         menu.addItem(quit)
         item.menu = menu
-        update(.starting)
-        updateOutput()
+        update(.starting, controllerName: nil, batteryLevel: nil)
     }
 
-    func update(_ connection: ConnectionStatus) {
-        status.title = connection.rawValue
+    func update(_ connection: ConnectionStatus, controllerName: String?, batteryLevel: Int?) {
+        status.title = connection.title(controllerName: controllerName)
+        let batteryTitle = connection.batteryTitle(level: batteryLevel)
+        battery.title = batteryTitle ?? ""
+        battery.isHidden = batteryTitle == nil
         updateOutput()
     }
 

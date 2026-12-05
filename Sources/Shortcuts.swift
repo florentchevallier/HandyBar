@@ -6,6 +6,7 @@ struct Shortcut: Codable, Equatable {
     let modifiers: UInt64
     let label: String
 
+    static let escape = Shortcut(code: 53, modifiers: 0, label: "Esc")
     static let commandTab = Shortcut(code: 48, modifiers: CGEventFlags.maskCommand.rawValue, label: "Tab")
 
     var switchesApplications: Bool {
@@ -59,6 +60,22 @@ final class ControllerPreferences {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    static let defaultIdleMinutes = 20
+    static let idleMinuteRange = 1...1440
+
+    var idleMinutes: Int {
+        let saved = defaults.integer(forKey: "idleMinutes")
+        return Self.idleMinuteRange.contains(saved) ? saved : Self.defaultIdleMinutes
+    }
+
+    @discardableResult
+    func setIdleMinutes(_ text: String) -> Bool {
+        guard let minutes = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              Self.idleMinuteRange.contains(minutes) else { return false }
+        defaults.set(minutes, forKey: "idleMinutes")
+        return true
     }
 
     var outputEnabled: Bool {

@@ -8,7 +8,7 @@ Many indoor cycling apps can be driven from the keyboard but do not read every h
 
 ## Status
 
-Early macOS version. Launch from Terminal and check the bicycle icon in the menu bar for the connection status.
+Early macOS version. Launch from Terminal and check the bicycle icon in the menu bar for the connected controller name and battery level.
 
 | Controller | Status |
 |---|---|
@@ -19,6 +19,8 @@ Early macOS version. Launch from Terminal and check the bicycle icon in the menu
 Choose a Click and edit its keyboard shortcuts in **Controllers…** from the menu bar.
 
 ## What it does now
+
+- After 20 minutes without a button change by default, HandyBar disconnects the Click and pauses automatic reconnect. In **Controllers…**, set **Disconnect after** to any whole number from 1 to 1,440 minutes and choose **Apply**. To resume, wake the Click, open **Controllers…**, and click **Connect**.
 
 - Use **Keyboard Output: On/Off** in the menu bar to send shortcuts to the frontmost app or pause keyboard output. HandyBar remembers your choice and stays connected while output is off.
 - In **Controllers…**, watch the two button states and the last recognized gesture and shortcut. The focused settings window previews gestures without injecting keys into its controls.
@@ -41,7 +43,7 @@ This compiles `handybar` at the root of the repository (ignored by git) and runs
 1. Make sure no other app is connected to the controller: it accepts only one connection.
 2. In Terminal, run `./handybar`.
 3. Press a button on the Click to wake it. Open **Controllers…**, select your Click and click **Connect**. If two appear under the same name, wake just the one you want first. The suffix distinguishes their Bluetooth identifiers. HandyBar remembers your selection and reconnects when it sees that Click again.
-4. Click a shortcut value, then press a key or a combination with Shift, Control, Option or Command. Choose **Use ⌘Tab** to assign the macOS app switcher directly. Delete restores the default for that gesture and Esc cancels recording. **Reset Shortcuts** restores all six defaults for the selected Click.
+4. Click a shortcut value, then press a key or a combination with Shift, Control, Option or Command. Choose **Use ⌘Tab** or **Use Esc** to assign either shortcut directly. Delete restores the default for that gesture and Esc cancels recording. **Reset Shortcuts** restores all six defaults for the selected Click.
 5. Bring the app you want to control to the front and turn keyboard output on.
 6. Choose **Quit HandyBar** from the menu bar icon or press Ctrl-C in Terminal.
 

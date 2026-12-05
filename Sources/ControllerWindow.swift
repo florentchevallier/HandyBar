@@ -4,6 +4,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private let devices = NSPopUpButton()
     private let connect = NSButton(title: "Connect", target: nil, action: nil)
     private let status = NSTextField(labelWithString: "")
+    private let battery = NSTextField(labelWithString: "")
     private var shortcutButtons: [ClickGesture: NSButton] = [:]
     private let pressedPlus = NSTextField(labelWithString: "")
     private let pressedMinus = NSTextField(labelWithString: "")
@@ -11,8 +12,11 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private let outputStatus = NSTextField(labelWithString: "")
     private var held: HeldButtons = .none
     private var latestGesture: String?
+    private let idleMinutes = NSTextField(string: "")
+    private let idleFeedback = NSTextField(labelWithString: "")
     private let reset = NSButton(title: "Reset Shortcuts", target: nil, action: nil)
     private let commandTab = NSButton(title: "Use ⌘Tab", target: nil, action: nil)
+    private let escape = NSButton(title: "Use Esc", target: nil, action: nil)
     private let captureHint = NSTextField(labelWithString: "Click a shortcut, then press the new keys.")
     private var choices: [ControllerChoice] = []
     private var capturing: ClickGesture?
@@ -28,7 +32,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     init(preferences: ControllerPreferences, swap: Bool) {
         self.preferences = preferences
         self.swap = swap
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 378),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 445),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         title = "HandyBar Controllers"
         isReleasedWhenClosed = false
@@ -41,8 +45,21 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         commandTab.target = self
         commandTab.action = #selector(assignCommandTab)
         commandTab.isHidden = true
+        escape.target = self
+        escape.action = #selector(assignEscape)
+        escape.isHidden = true
         reset.target = self
         reset.action = #selector(resetShortcuts)
+
+        let idleLabel = NSTextField(labelWithString: "Disconnect after")
+        idleMinutes.stringValue = String(preferences.idleMinutes)
+        idleMinutes.alignment = .right
+        idleMinutes.setAccessibilityLabel("Inactivity timeout in minutes")
+        idleMinutes.target = self
+        idleMinutes.action = #selector(applyIdleMinutes)
+        let applyIdle = NSButton(title: "Apply", target: self, action: #selector(applyIdleMinutes))
+        let idleSettings = NSStackView(views: [idleLabel, idleMinutes, NSTextField(labelWithString: "min"),
+                                              applyIdle, idleFeedback])
 
         let picker = NSStackView(views: [devices, connect])
         let preview = NSStackView(views: [pressedPlus, pressedMinus])
@@ -56,9 +73,9 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         mappings.columnSpacing = 18
         mappings.rowSpacing = 4
         mappings.column(at: 1).xPlacement = .leading
-        let captureControls = NSStackView(views: [captureHint, commandTab])
-        let content = NSStackView(views: [picker, status, preview, lastGesture, outputStatus,
-                                          mappings, captureControls, reset])
+        let captureControls = NSStackView(views: [captureHint, commandTab, escape])
+        let content = NSStackView(views: [picker, status, battery, preview, lastGesture, outputStatus,
+                                          mappings, captureControls, reset, idleSettings])
         content.orientation = .vertical
         content.alignment = .leading
         content.spacing = 8
@@ -70,11 +87,26 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
             content.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 18),
             content.topAnchor.constraint(equalTo: container.topAnchor, constant: 18),
             content.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -18),
-            devices.widthAnchor.constraint(equalToConstant: 300)
+            devices.widthAnchor.constraint(equalToConstant: 300),
+            idleMinutes.widthAnchor.constraint(equalToConstant: 52)
         ])
+        updateConnection(.starting, controllerName: nil, batteryLevel: nil)
         updateOutput(preferences.outputEnabled)
         refreshPreview()
         center()
+    }
+
+    @objc private func applyIdleMinutes() {
+        if preferences.setIdleMinutes(idleMinutes.stringValue) {
+            let saved = preferences.idleMinutes
+            idleMinutes.stringValue = String(saved)
+            let unit = saved == 1 ? "minute" : "minutes"
+            idleFeedback.stringValue = "Saved: \(saved) \(unit)"
+            idleFeedback.textColor = .secondaryLabelColor
+        } else {
+            idleFeedback.stringValue = "Enter 1–1,440 min"
+            idleFeedback.textColor = .systemRed
+        }
     }
 
     private var selectedID: UUID? {
@@ -82,7 +114,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         return choices.indices.contains(index) ? choices[index].id : nil
     }
 
-    func update(controllers: [ControllerChoice], active: UUID?, state: ConnectionStatus) {
+    func update(controllers: [ControllerChoice], active: UUID?) {
         let previous = selectedID
         let oldIDs = choices.map(\.id)
         if activeID != active { latestGesture = nil }
@@ -97,9 +129,15 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
             }
         }
         if previous != selectedID { stopCapture() }
-        status.stringValue = state.rawValue
         refreshShortcuts()
         refreshPreview()
+    }
+
+    func updateConnection(_ connection: ConnectionStatus, controllerName: String?, batteryLevel: Int?) {
+        status.stringValue = connection.title(controllerName: controllerName)
+        let title = connection.batteryTitle(level: batteryLevel)
+        battery.stringValue = title ?? ""
+        battery.isHidden = title == nil
     }
 
     @objc private func selectionChanged() {
@@ -124,12 +162,13 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         stopCapture()
         capturing = button
         commandTab.isHidden = false
-        captureHint.stringValue = "Press keys, Delete to reset, or Esc to cancel."
+        escape.isHidden = false
+        captureHint.stringValue = "Press keys · ⌫ Reset · Esc Cancel"
         refreshShortcuts()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self, event.window === self, let id = self.selectedID else { return event }
             let shortcut = Shortcut(event: event)
-            let plainEscape = shortcut.code == 53 && shortcut.modifiers == 0
+            let plainEscape = shortcut == .escape
             let plainDelete = shortcut.code == 51 && shortcut.modifiers == 0
             if !event.isARepeat, !plainEscape {
                 self.preferences.setShortcut(plainDelete ? nil : shortcut, for: button, controller: id)
@@ -143,9 +182,12 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         }
     }
 
-    @objc private func assignCommandTab() {
+    @objc private func assignCommandTab() { assignPreset(.commandTab) }
+    @objc private func assignEscape() { assignPreset(.escape) }
+
+    private func assignPreset(_ shortcut: Shortcut) {
         guard let gesture = capturing, let id = selectedID else { return }
-        preferences.setShortcut(.commandTab, for: gesture, controller: id)
+        preferences.setShortcut(shortcut, for: gesture, controller: id)
         onEdit?(id)
         stopCapture()
         refreshShortcuts()
@@ -166,6 +208,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         monitor = nil
         capturing = nil
         commandTab.isHidden = true
+        escape.isHidden = true
         captureHint.stringValue = "Click a shortcut, then press the new keys."
     }
 

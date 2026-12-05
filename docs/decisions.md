@@ -38,3 +38,17 @@ One section per delivery, newest last.
 ## h5 — Command-Tab assignment (2026-12-04)
 - Offer Use ⌘Tab while recording a gesture because macOS handles the physical shortcut before the window can capture it.
 - Send explicit Command press and release transitions around Tab when Command is not already held, so the system app switcher can complete the selection on release.
+
+## h6 — Escape assignment and controller battery (2026-12-05)
+- Offer Use Esc in the shortcut recorder. Pressing Escape still cancels recording, and choosing the preset saves a plain Escape key.
+- Show the connected controller's advertised name and its reported battery percentage in both the menu and Controllers window. Show a dash until the first battery report and hide the battery row while disconnected.
+
+## h7 — Disconnect an inactive Click (2026-12-05)
+- Disconnect after five minutes without a button state change. Start measuring at connection and ignore battery reports and duplicate button states for inactivity.
+- Pause automatic reconnect after an idle disconnect so the Click can sleep. Keep the controller available in Controllers for manual reconnect. Scan only while the picker is open during this pause.
+- Treat this as a power-saving change. The cause of the reported rapid battery drop and Mac wakes has yet to be verified.
+
+## h8 — Configurable inactivity timeout (2026-12-05)
+- Default to 20 minutes. Let users enter any whole number from 1 to 1,440 minutes in Controllers and save it globally.
+- Apply changes to the current connection using the time of its last button activity. Invalid values leave the saved timeout intact.
+- Confirm the saved timeout by displaying its value next to Apply.

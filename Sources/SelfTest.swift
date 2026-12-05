@@ -39,6 +39,22 @@ func runSelfTest() -> Int32 {
     check(!ConnectionStatus.scanning.confirmsConnection(with: buttons), "scanning cannot confirm a connection")
     check(!ConnectionStatus.connected.confirmsConnection(with: battery), "connection is confirmed only once")
 
+    check(ConnectionStatus.connected.title(controllerName: "Zwift Click") == "Zwift Click connected", "connected status uses the advertised name")
+    check(ConnectionStatus.connected.batteryTitle(level: 0) == "Battery: 0%", "zero battery is displayed")
+    check(ConnectionStatus.connected.batteryTitle(level: nil) == "Battery: —", "unknown battery is displayed while connected")
+    check(ConnectionStatus.scanning.batteryTitle(level: 90) == nil, "battery row is hidden while disconnected")
+
+    var idle = ControllerIdleTimeout()
+    check(!idle.hasExpired(at: 2000, afterMinutes: 20), "idle timeout starts disarmed")
+    idle.recordActivity(at: 10)
+    check(!idle.hasExpired(at: 1209.9, afterMinutes: 20), "still connected before twenty idle minutes")
+    check(idle.hasExpired(at: 1210, afterMinutes: 20), "default timeout expires at twenty idle minutes")
+    check(idle.hasExpired(at: 310, afterMinutes: 5), "custom timeout uses the configured minutes")
+    idle.recordActivity(at: 1200)
+    check(!idle.hasExpired(at: 1210, afterMinutes: 20), "button activity moves the timeout")
+    idle.reset()
+    check(!idle.hasExpired(at: 2000, afterMinutes: 20), "disconnect disarms the timeout")
+
     // Timed gestures and exclusivity
     var t = ClickGestureTracker()
     check(t.update(.plus, at: 0) == nil && t.advance(to: 1) == nil, "wake-up press is ignored")
@@ -67,6 +83,8 @@ func runSelfTest() -> Int32 {
     check(t.advance(to: 12) == nil && t.update(.none, at: 12) == nil, "reset cancels the pending gesture")
     check(t.update(.plus, at: 13) == nil && t.update(.none, at: 13.1) == .plus, "next press works after reset")
 
+    check(Shortcut.escape == Shortcut(code: 53, modifiers: 0, label: "Esc"), "Escape preset sends plain Escape")
+    check(!Shortcut.escape.switchesApplications, "Escape uses regular keyboard output")
     check(Shortcut.commandTab.title == "⌘Tab", "Command-Tab preset label")
     check(Shortcut.commandTab.switchesApplications, "Command-Tab uses the system switcher sequence")
     check(!Shortcut(code: 48, modifiers: 0, label: "Tab").switchesApplications, "plain Tab uses regular output")
@@ -92,6 +110,11 @@ func runSelfTest() -> Int32 {
         check(reloaded.shortcut(for: .plus, controller: second, swap: false) == .arrow(up: true), "other controller keeps its default")
         preferences.setShortcut(nil, for: .plus, controller: first)
         check(reloaded.shortcut(for: .plus, controller: first, swap: false) == .arrow(up: true), "reset restores default")
+        check(preferences.idleMinutes == 20, "idle timeout defaults to twenty minutes")
+        check(preferences.setIdleMinutes(" 90 ") && reloaded.idleMinutes == 90, "custom timeout is saved")
+        check(!preferences.setIdleMinutes("0") && !preferences.setIdleMinutes("1441") &&
+              !preferences.setIdleMinutes("2.5") && reloaded.idleMinutes == 90, "invalid input preserves the saved timeout")
+        check(preferences.setIdleMinutes("1440") && reloaded.idleMinutes == 1440, "twenty-four hours is supported")
         check(preferences.outputEnabled, "keyboard output defaults to on")
         preferences.outputEnabled = false
         check(!reloaded.outputEnabled, "output off is remembered")

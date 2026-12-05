@@ -105,6 +105,23 @@ final class KeySender {
 
 // MARK: - Bluetooth
 
+struct ControllerIdleTimeout {
+    private var lastActivity: TimeInterval?
+
+    mutating func recordActivity(at now: TimeInterval) {
+        lastActivity = now
+    }
+
+    mutating func reset() {
+        lastActivity = nil
+    }
+
+    func hasExpired(at now: TimeInterval, afterMinutes minutes: Int) -> Bool {
+        guard let lastActivity = lastActivity else { return false }
+        return now - lastActivity >= TimeInterval(minutes) * 60
+    }
+}
+
 final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     let options: Options
     let keys: KeySender
@@ -114,10 +131,13 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var queuedSelection: UUID?
     private var pickerOpen = false
     private var switching = false
+    private var idleTimeout = ControllerIdleTimeout()
+    private var idlePaused = false
     private let preferences: ControllerPreferences
-    private let onControllersChange: ([ControllerChoice], UUID?, ConnectionStatus) -> Void
+    private let onControllersChange: ([ControllerChoice], UUID?) -> Void
     private var tracker = ClickGestureTracker()
     private var held: HeldButtons = .none
+    private var lastReportedButtons: HeldButtons = .none
     private var gestureTimer: Timer?
     private var repeatTimer: Timer?
     private var lastButtonPacket: TimeInterval = 0
@@ -129,20 +149,20 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var status: ConnectionStatus = .starting {
         didSet {
             if status != oldValue {
-                onStatusChange(status)
+                publishConnection()
                 publishControllers()
             }
         }
     }
-    private let onStatusChange: (ConnectionStatus) -> Void
+    private let onStatusChange: (ConnectionStatus, String?, Int?) -> Void
 
     private let serviceID = CBUUID(string: clickService)
     private let notifyID = CBUUID(string: clickNotify)
     private let writeID = CBUUID(string: clickWrite)
 
     init(options: Options, preferences: ControllerPreferences,
-         onStatusChange: @escaping (ConnectionStatus) -> Void,
-         onControllersChange: @escaping ([ControllerChoice], UUID?, ConnectionStatus) -> Void) {
+         onStatusChange: @escaping (ConnectionStatus, String?, Int?) -> Void,
+         onControllersChange: @escaping ([ControllerChoice], UUID?) -> Void) {
         self.options = options
         self.preferences = preferences
         self.onControllersChange = onControllersChange
@@ -152,9 +172,14 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         central = CBCentralManager(delegate: self, queue: nil)
         // A silent controller must not leave the preview or repeats stuck.
         watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            guard let self = self, self.held != .none,
-                  ProcessInfo.processInfo.systemUptime - self.lastButtonPacket > 1 else { return }
-            self.resetInput()
+            guard let self = self else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if self.held != .none, now - self.lastButtonPacket > 1 {
+                self.resetInput()
+            }
+            if self.idleTimeout.hasExpired(at: now, afterMinutes: self.preferences.idleMinutes) {
+                self.pauseForInactivity()
+            }
         }
     }
 
@@ -162,6 +187,10 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let now = ProcessInfo.processInfo.systemUptime
         let changed = buttons != held
         lastButtonPacket = now
+        if buttons != lastReportedButtons {
+            idleTimeout.recordActivity(at: now)
+            lastReportedButtons = buttons
+        }
         if changed {
             repeatTimer?.invalidate()
             held = buttons
@@ -250,24 +279,36 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         if open {
             publishControllers()
             scan()
-        } else if click != nil, central.state == .poweredOn {
-            central.stopScan()
-            discovered = discovered.filter { $0.key == click?.identifier || $0.key == queuedSelection }
+        } else if (click != nil || idlePaused), central.state == .poweredOn {
+            if central.isScanning { central.stopScan() }
+            discovered = discovered.filter {
+                $0.key == click?.identifier || $0.key == queuedSelection ||
+                    (idlePaused && $0.key == preferences.preferred)
+            }
         }
+    }
+
+    private func publishConnection() {
+        let name = click.flatMap { discovered[$0.identifier]?.choice.name }
+        onStatusChange(status, name, battery)
     }
 
     private func publishControllers() {
         guard pickerOpen else { return }
         let choices = discovered.values.map(\.choice).sorted { $0.title < $1.title }
-        onControllersChange(choices, queuedSelection ?? click?.identifier, status)
+        onControllersChange(choices, queuedSelection ?? click?.identifier)
     }
 
     private func scan() {
         guard !stopping, central.state == .poweredOn else { return }
         if click == nil {
-            status = preferences.preferred == nil && !discovered.isEmpty ? .choose : .scanning
+            if idlePaused {
+                status = .idle
+            } else {
+                status = preferences.preferred == nil && !discovered.isEmpty ? .choose : .scanning
+            }
         }
-        if (click == nil || pickerOpen), !central.isScanning {
+        if (pickerOpen || (click == nil && !idlePaused)), !central.isScanning {
             central.scanForPeripherals(withServices: nil, options: nil)
         }
     }
@@ -275,6 +316,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func selectController(_ id: UUID) {
         guard !stopping, central.state == .poweredOn,
               discovered[id] != nil, id != click?.identifier else { return }
+        idlePaused = false
         preferences.preferred = id
         if let current = click {
             queuedSelection = id
@@ -289,6 +331,17 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         } else {
             connectController(id)
         }
+    }
+
+    private func pauseForInactivity() {
+        guard !stopping, !switching, status == .connected, let current = click else { return }
+        idlePaused = true
+        switching = true
+        idleTimeout.reset()
+        resetInput()
+        status = .idle
+        say("Disconnecting the Click after \(preferences.idleMinutes) min without button activity.")
+        central.cancelPeripheralConnection(current)
     }
 
     func stop() {
@@ -340,7 +393,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             discovered[id] = (peripheral, ControllerChoice(id: id, name: name))
             publishControllers()
         }
-        guard click == nil else { return }
+        guard click == nil, !idlePaused else { return }
         if preferences.preferred == id {
             connectController(id)
         } else if preferences.preferred == nil {
@@ -385,7 +438,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func lost() {
         let next = queuedSelection
         queuedSelection = nil
-        if let id = click?.identifier { discovered[id] = nil }
+        if !idlePaused, let id = click?.identifier { discovered[id] = nil }
         resetController()
         if let next = next, discovered[next] != nil, central.state == .poweredOn {
             connectController(next)
@@ -398,6 +451,8 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func resetController() {
+        idleTimeout.reset()
+        lastReportedButtons = .none
         connectTimeout?.invalidate()
         resetInput()
         click = nil
@@ -454,6 +509,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let message = parseClick([UInt8](data))
         if status.confirmsConnection(with: message) {
             connectTimeout?.invalidate()
+            idleTimeout.recordActivity(at: ProcessInfo.processInfo.systemUptime)
             status = .connected
             say("Click connected.")
         }
@@ -461,7 +517,11 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         case let .buttons(plus, minus):
             receiveButtons(HeldButtons(plus: plus, minus: minus))
         case .battery(let level):
-            if level != battery { battery = level; say("Click battery: \(level) %") }
+            if level != battery {
+                battery = level
+                publishConnection()
+                say("Click battery: \(level) %")
+            }
         case .other:
             break
         }
@@ -486,8 +546,10 @@ say("Use Controllers… in the HandyBar menu to choose a Click and edit shortcut
 let preferences = ControllerPreferences()
 let statusMenu = StatusMenu(outputEnabled: preferences.outputEnabled, onQuit: requestQuit)
 let controllerWindow = ControllerWindow(preferences: preferences, swap: options.swap)
-let bridge = Bridge(options: options, preferences: preferences, onStatusChange: statusMenu.update,
-                    onControllersChange: controllerWindow.update)
+let bridge = Bridge(options: options, preferences: preferences, onStatusChange: { state, name, battery in
+    statusMenu.update(state, controllerName: name, batteryLevel: battery)
+    controllerWindow.updateConnection(state, controllerName: name, batteryLevel: battery)
+}, onControllersChange: controllerWindow.update)
 bridge.onPreview = controllerWindow.updatePreview
 statusMenu.onOutput = { enabled in
     bridge.setOutputEnabled(enabled)
