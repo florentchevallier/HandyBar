@@ -2,16 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleIdentifier</key>
-	<string>local.handybar</string>
-	<key>CFBundleVersion</key>
-	<string>14</string>
-	<key>CFBundleName</key>
-	<string>HandyBar</string>
 	<key>CFBundleExecutable</key>
 	<string>handybar</string>
+	<key>CFBundleIconFile</key>
+	<string>HandyBar.icns</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.handybar</string>
+	<key>CFBundleName</key>
+	<string>HandyBar</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleVersion</key>
+	<string>14</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>

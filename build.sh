@@ -51,6 +51,8 @@ app="$stage/HandyBar.app"
 mkdir -p "$app/Contents/MacOS"
 plist="$app/Contents/Info.plist"
 cp Sources/Info.plist "$plist"
+mkdir -p "$app/Contents/Resources"
+cp Resources/HandyBar.icns "$app/Contents/Resources/"
 
 compile "$stage/handybar"
 "$stage/handybar" --self-test
