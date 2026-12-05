@@ -150,6 +150,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var connectTimeout: Timer?
     private var battery: Int?
     private var stopping = false
+    private var diagnosticsRunning = false
     private var status: ConnectionStatus = .starting {
         didSet {
             if status != oldValue {
@@ -309,8 +310,22 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         onControllersChange(choices, queuedSelection ?? click?.identifier)
     }
 
+    func setDiagnosticsRunning(_ running: Bool) {
+        diagnosticsRunning = running
+        if running {
+            queuedSelection = nil
+            central.stopScan()
+            if let click = click { central.cancelPeripheralConnection(click) }
+            resetController()
+            status = .diagnostics
+            publishControllers()
+        } else {
+            centralManagerDidUpdateState(central)
+        }
+    }
+
     private func scan() {
-        guard !stopping, central.state == .poweredOn else { return }
+        guard !stopping, !diagnosticsRunning, central.state == .poweredOn else { return }
         if click == nil {
             if let pauseReason = pauseReason {
                 status = pauseReason
@@ -324,7 +339,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func selectController(_ id: UUID) {
-        guard !stopping, central.state == .poweredOn,
+        guard !stopping, !diagnosticsRunning, central.state == .poweredOn,
               discovered[id] != nil, id != click?.identifier else { return }
         pauseReason = nil
         preferences.preferred = id
@@ -392,7 +407,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        guard !stopping else { return }
+        guard !stopping, !diagnosticsRunning else { return }
         if central.state == .poweredOn {
             scan()
             return
@@ -422,7 +437,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? ""
         // "Zwift Click" only: the Zwift Hub exposes the same service, and connecting to it
         // would take the control away from the trainer app.
-        guard !stopping, central.state == .poweredOn, name.hasPrefix("Zwift Click") else { return }
+        guard !stopping, !diagnosticsRunning, central.state == .poweredOn, name.hasPrefix("Zwift Click") else { return }
         let id = peripheral.identifier
         if discovered[id] == nil {
             discovered[id] = (peripheral, ControllerChoice(id: id, name: name))
@@ -610,6 +625,13 @@ func openControllers() {
     controllerWindow.makeKeyAndOrderFront(nil)
 }
 
+let diagnostics = ControllerDiagnostics()
+diagnostics.onSessionChange = bridge.setDiagnosticsRunning
+statusMenu.onDiagnostics = {
+    application.activate(ignoringOtherApps: true)
+    diagnostics.showWindow(nil)
+}
+
 statusMenu.onControllers = openControllers
 statusMenu.onConnectionAction = {
     if !bridge.togglePreferredConnection() { openControllers() }
@@ -621,6 +643,7 @@ func requestQuit() {
     quitRequested = true
     say("Stopping.")
     bridge.stop()
+    diagnostics.stopSession()
     // Give queued key-up events and the Bluetooth cancellation time to run.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exit(0) }
 }

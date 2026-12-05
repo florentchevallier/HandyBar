@@ -34,6 +34,22 @@ func runSelfTest() -> Int32 {
     check(parseClick([]) == .other, "empty message ignored")
     check(parseClick([0x42, 0x08, 0x01]) == .other, "unknown type ignored")
 
+    let rightFrame: [UInt8] = [0x23, 0x08, 0xbf, 0xff, 0xff, 0xff, 0x0f,
+                               0x1a, 4, 8, 0, 16, 0, 0x1a, 5, 8, 1, 16, 0xc7, 1]
+    let right = RideDiagnosticFrame(rightFrame)
+    check(right?.side == "right candidate" && right?.pressed == 1 << 6
+          && right?.slots[1] == -100, "Ride diagnostic shows Y and decodes the signed right paddle")
+    let leftFrame: [UInt8] = [0x23, 0x08, 0xff, 0xff, 0xff, 0xff, 0x0f,
+                              0x1a, 4, 8, 0, 16, 0, 0x1a, 4, 8, 1, 16, 0,
+                              0x1a, 4, 8, 2, 16, 0, 0x1a, 4, 8, 3, 16, 0]
+    let left = RideDiagnosticFrame(leftFrame)
+    check(left?.side == "left candidate" && left?.pressed == 0, "Ride diagnostic identifies a left candidate at rest")
+    check(RideDiagnosticFrame(Array(rightFrame.dropLast())) == nil, "Ride diagnostic rejects a truncated paddle")
+    check(DiagnosticModel.ride.accepts("Zwift Ride") && !DiagnosticModel.ride.accepts("Zwift Hub"),
+          "Ride diagnostics exclude other peripherals")
+    check(DiagnosticModel.clickV2.steps.count == 11 && DiagnosticModel.clickV2.peripheralCount == 1,
+          "Click V2 guides ten button tests on one connection")
+
     // Connection readiness
     let buttons = parseClick([0x37, 0x08, 0x01, 0x10, 0x01])
     let battery = parseClick([0x19, 0x10, 0x5a])

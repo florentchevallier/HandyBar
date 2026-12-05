@@ -7,6 +7,7 @@ enum ConnectionStatus: String {
     case idle = "Disconnected · Inactivity"
     case manual = "Disconnected · Manually"
     case disconnecting = "Disconnecting…"
+    case diagnostics = "Controller diagnostics running"
     case connecting = "Connecting…"
     case connected = "Controller connected"
     case bluetoothOff = "Bluetooth is off"
@@ -49,6 +50,7 @@ final class StatusMenu: NSObject {
     private var outputEnabled: Bool
     var onOutput: ((Bool) -> Void)?
     var onConnectionAction: (() -> Void)?
+    var onDiagnostics: (() -> Void)?
     var onControllers: (() -> Void)?
     private let onQuit: () -> Void
 
@@ -81,6 +83,9 @@ final class StatusMenu: NSObject {
         let controllers = NSMenuItem(title: "Controllers…", action: #selector(openControllers), keyEquivalent: "")
         controllers.target = self
         menu.addItem(controllers)
+        let diagnostics = NSMenuItem(title: "Controller Diagnostics…", action: #selector(openDiagnostics), keyEquivalent: "")
+        diagnostics.target = self
+        menu.addItem(diagnostics)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit HandyBar", action: #selector(quitHandyBar), keyEquivalent: "")
         quit.target = self
@@ -126,6 +131,10 @@ final class StatusMenu: NSObject {
 
     @objc private func openControllers() {
         onControllers?()
+    }
+
+    @objc private func openDiagnostics() {
+        onDiagnostics?()
     }
 
     @objc private func quitHandyBar() {

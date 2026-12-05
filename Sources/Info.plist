@@ -5,7 +5,7 @@
 	<key>CFBundleIdentifier</key>
 	<string>local.handybar</string>
 	<key>CFBundleVersion</key>
-	<string>12</string>
+	<string>14</string>
 	<key>CFBundleName</key>
 	<string>HandyBar</string>
 	<key>CFBundleExecutable</key>

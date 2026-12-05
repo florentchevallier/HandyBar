@@ -73,3 +73,11 @@ One section per delivery, newest last.
 ## h12 — Opt-in Sparkle updates (2026-12-05)
 - Keep the ordinary build and Terminal executable independent of Sparkle. An explicitly configured Finder build embeds the framework, an HTTPS appcast URL and a public EdDSA key.
 - Use Sparkle's standard update dialog, a daily discovery interval, verification before extraction, and user-confirmed installation. Keep the signing key outside the repository.
+
+# Build 14 — Guided controller diagnostics
+
+- Keep diagnostics in a separate window in HandyBar. Discovery starts only when a session begins and stops at completion, when the window closes, or after ten minutes.
+- Pause the regular Click bridge during a session so the diagnostic connection has exclusive use of the target and cannot generate keyboard events. Resume the regular bridge afterward.
+- Use one guided sequence per model. The Ride uses two concurrent connections and tests each side's power cycle while the other side is still usable. The Click V2 sequence tests both physical modules over the one connection reported by Zwift Insider.
+- Export a local text report with prompts, skips, sampled packets, GATT characteristics, and macOS peripheral IDs. Treat slot-count-based side detection as a candidate until it has been confirmed on hardware.
+- Offer an opt-in universal macOS 13+ build for sharing the diagnostic app across Intel and Apple Silicon Macs. Sparkle remains optional.

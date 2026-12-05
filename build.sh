@@ -3,11 +3,25 @@
 set -eu
 cd "$(dirname "$0")"
 
-compile() {
+compile_slice() {
   swiftc -O -swift-version 5 \
     Sources/ClickProtocol.swift Sources/ClickGestures.swift Sources/SelfTest.swift Sources/StatusMenu.swift \
+    Sources/DiagnosticProtocol.swift Sources/ControllerDiagnostics.swift \
     Sources/Shortcuts.swift Sources/ControllerWindow.swift Sources/main.swift \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Sources/Info.plist "$@"
+}
+
+compile() {
+  output=$1
+  shift
+  if [ "${HANDYBAR_UNIVERSAL:-0}" = 1 ]; then
+    compile_slice -target x86_64-apple-macosx13.0 -o "$stage/x86_64" "$@"
+    compile_slice -target arm64-apple-macosx13.0 -o "$stage/arm64" "$@"
+    lipo -create "$stage/x86_64" "$stage/arm64" -output "$output"
+    codesign --force --sign - "$output"
+  else
+    compile_slice -o "$output" "$@"
+  fi
 }
 
 if [ -n "${SPARKLE_DIR:-}${HANDYBAR_APPCAST_URL:-}${HANDYBAR_SPARKLE_PUBLIC_KEY:-}" ]; then
@@ -38,7 +52,7 @@ mkdir -p "$app/Contents/MacOS"
 plist="$app/Contents/Info.plist"
 cp Sources/Info.plist "$plist"
 
-compile -o "$stage/handybar"
+compile "$stage/handybar"
 "$stage/handybar" --self-test
 if [ -n "${SPARKLE_DIR:-}" ]; then
   mkdir -p "$app/Contents/Frameworks"
@@ -49,12 +63,15 @@ if [ -n "${SPARKLE_DIR:-}" ]; then
   plutil -insert SUScheduledCheckInterval -integer 86400 "$plist"
   plutil -insert SUAllowsAutomaticUpdates -bool NO "$plist"
   plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$plist"
-  compile -D HANDYBAR_SPARKLE -F "$SPARKLE_DIR" -framework Sparkle \
-    -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-    -o "$app/Contents/MacOS/handybar"
+  compile "$app/Contents/MacOS/handybar" -D HANDYBAR_SPARKLE -F "$SPARKLE_DIR" -framework Sparkle \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks
   "$app/Contents/MacOS/handybar" --self-test
 else
   cp "$stage/handybar" "$app/Contents/MacOS/handybar"
+  if [ "${HANDYBAR_UNIVERSAL:-0}" = 1 ]; then
+    codesign --force --sign - "$app"
+    codesign --verify --strict "$app"
+  fi
 fi
 
 # Replace the previous output only after the new executable passes its self-test.

@@ -92,3 +92,9 @@ Check that keyboard output is on, the destination app is in front, and the launc
 ## License
 
 MIT, see `LICENSE`.
+
+## Controller diagnostics
+
+Quit Zwift and keep unrelated controllers asleep. Open **Controller Diagnostics…** from the HandyBar menu, choose the device model, and start a session. Follow the prompts, advancing after each test or skipping any step you cannot perform. Use **Copy Diagnostic Report** to share the result. The report includes macOS Bluetooth peripheral identifiers and a sample of the received packets. The keyboard bridge pauses during the session.
+
+To build a diagnostic app for both Intel and Apple Silicon Macs running macOS 13 or later, use `HANDYBAR_UNIVERSAL=1 ./build.sh`. Quit any other running copy of HandyBar before opening the diagnostic build.
