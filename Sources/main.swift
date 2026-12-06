@@ -232,7 +232,8 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let action = shortcut ?? fallback.flatMap {
             preferences.shortcut(for: $0, controller: id, swap: options.swap)
         }
-        onPreview?(held, "\(gesture.title) → \(action?.title ?? "Unassigned")")
+        let keyPreview = action.map { "Assigned key: \($0.title)" } ?? "No key assigned"
+        onPreview?(held, "\(gesture.title) · \(keyPreview)")
         guard preferences.outputEnabled, let action = action else { return }
         keys.tap(action)
 

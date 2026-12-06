@@ -42,7 +42,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     init(preferences: ControllerPreferences, swap: Bool) {
         self.preferences = preferences
         self.swap = swap
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 565),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 601),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         title = "HandyBar Controllers"
         isReleasedWhenClosed = false
@@ -158,7 +158,11 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         github.contentTintColor = .linkColor
         let credits = NSStackView(views: [authorLabel, github])
         credits.spacing = 4
-        let footer = NSStackView(views: [buildLabel, credits])
+        let accessibilityHint = NSTextField(wrappingLabelWithString:
+            "Keys stopped working after an update or move? In System Settings, select Privacy & Security in the sidebar, then Accessibility in the right pane. Remove and re-add HandyBar there.")
+        accessibilityHint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        accessibilityHint.textColor = .secondaryLabelColor
+        let footer = NSStackView(views: [buildLabel, credits, accessibilityHint])
         footer.orientation = .vertical
         footer.alignment = .leading
         footer.spacing = 2
@@ -176,6 +180,8 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
             disconnectSeparator.widthAnchor.constraint(equalTo: content.widthAnchor),
             content.bottomAnchor.constraint(lessThanOrEqualTo: footer.topAnchor, constant: -12),
             footer.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            accessibilityHint.widthAnchor.constraint(equalTo: footer.widthAnchor),
             footer.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16),
             devices.widthAnchor.constraint(equalToConstant: 300),
             idleMinutes.widthAnchor.constraint(equalToConstant: 52),
