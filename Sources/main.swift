@@ -2,10 +2,6 @@
 // The default tap assignments are "+" for Up and "−" for Down.
 // Build and use: see README.md at the root of the repository.
 
-#if HANDYBAR_SPARKLE
-import Sparkle
-#endif
-
 import Foundation
 import CoreBluetooth
 import CoreGraphics
@@ -612,14 +608,6 @@ application.setActivationPolicy(.accessory)
 say("Use Controllers… in the HandyBar menu to choose a Click and edit shortcuts.")
 let preferences = ControllerPreferences()
 let statusMenu = StatusMenu(outputEnabled: preferences.outputEnabled, onQuit: requestQuit)
-#if HANDYBAR_SPARKLE
-let updaterController = SPUStandardUpdaterController(
-    startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil
-)
-statusMenu.addUpdateCommand(target: updaterController,
-                            action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)))
-DispatchQueue.main.async { updaterController.startUpdater() }
-#endif
 let controllerWindow = ControllerWindow(preferences: preferences, swap: options.swap)
 let bridge = Bridge(options: options, preferences: preferences, onStatusChange: { state, name, battery in
     statusMenu.update(state, controllerName: name, batteryLevel: battery)
@@ -649,6 +637,17 @@ statusMenu.onDiagnostics = {
 }
 
 statusMenu.onControllers = openControllers
+
+// Updates from the GitHub releases (see Updater.swift).
+let updater = Updater()
+updater.onAvailable = { release in statusMenu.setAvailableUpdate(build: release?.build) }
+updater.onBusy = { busy in
+    statusMenu.setUpdateBusy(busy)
+    if !busy { statusMenu.setAvailableUpdate(build: updater.available?.build) }
+}
+updater.onRestart = requestQuit
+statusMenu.onUpdates = updater.menuAction
+DispatchQueue.main.async { updater.start() }
 statusMenu.onConnectionAction = {
     if !bridge.togglePreferredConnection() { openControllers() }
 }

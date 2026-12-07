@@ -30,6 +30,32 @@ func runSelfTest() -> Int32 {
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     check((build.flatMap(Int.init) ?? 0) > 0, "launcher exposes a numeric build number")
 
+    // Updates from GitHub releases
+    check(buildNumber(fromTag: "build-18") == 18, "release tag gives its build number")
+    check(buildNumber(fromTag: "v1.0") == nil && buildNumber(fromTag: "build-") == nil && buildNumber(fromTag: "build-0") == nil,
+          "other tags are not builds")
+    check(sha256Hex(of: Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 digest")
+    let releaseJSON: [String: Any] = [
+        "tag_name": "build-18",
+        "html_url": "https://github.com/florentchevallier/HandyBar/releases/tag/build-18",
+        "assets": [
+            ["name": "notes.txt", "browser_download_url": "https://example.com/notes.txt"],
+            ["name": "HandyBar.zip", "browser_download_url": "https://example.com/HandyBar.zip",
+             "digest": "sha256:ABCDEF0123"]
+        ]
+    ]
+    let release = (try? JSONSerialization.data(withJSONObject: releaseJSON)).flatMap(parseLatestRelease)
+    check(release?.build == 18, "latest release is read")
+    check(release?.assetURL?.lastPathComponent == "HandyBar.zip", "the HandyBar.zip attachment is chosen")
+    check(release?.assetDigest == "abcdef0123", "attachment digest is read in lowercase")
+    check(release?.installable == true, "release with zip and digest can be installed")
+    let bare: [String: Any] = ["tag_name": "build-19", "html_url": "https://github.com/x/y/releases/tag/build-19", "assets": []]
+    let bareRelease = (try? JSONSerialization.data(withJSONObject: bare)).flatMap(parseLatestRelease)
+    check(bareRelease?.build == 19 && bareRelease?.installable == false, "release without zip only offers its page")
+    let other: [String: Any] = ["tag_name": "v2", "html_url": "https://github.com/x/y/releases/tag/v2"]
+    check((try? JSONSerialization.data(withJSONObject: other)).flatMap(parseLatestRelease) == nil, "release with another tag is ignored")
+    check(parseLatestRelease(Data("not json".utf8)) == nil, "invalid answer is ignored")
+
     // Field decoding
     check(clickFields([0x37, 0x08, 0x01, 0x10, 0x01]) == [1: 1, 2: 1], "fields of a rest message")
     check(clickFields([0x19, 0x10, 0xac, 0x02]) == [2: 300], "multi-byte integer (300)")

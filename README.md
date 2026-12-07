@@ -34,7 +34,7 @@ Choose a Click and edit its keyboard shortcuts in **Controllers…** from the me
 
 ## Build
 
-Needs macOS 13 or later and the Command Line Tools (`xcode-select --install`). No Xcode project, no dependency (Sparkle updates are optional, see below).
+Needs macOS 13 or later and the Command Line Tools (`xcode-select --install`). No Xcode project, no dependency.
 
 ```
 sh build.sh
@@ -52,26 +52,25 @@ macOS ties the Accessibility permission to the app's signature. With an ad-hoc s
 
 Grant Accessibility once to this signed build; later builds keep it. Without the certificate, `build.sh` falls back to an ad-hoc signature and says so. To sign with another identity (for example an Apple Developer ID), set `HANDYBAR_SIGN_IDENTITY`.
 
-A self-signed certificate only helps on the Mac that holds it. Builds shared with other people need an Apple Developer ID signature and notarization to open without warnings and to keep their permissions across updates.
+Releases must be signed with the same certificate every time: the built-in updater only installs an app signed like the installed copy, and macOS keeps the permissions of people who update. Export the certificate with its private key (Keychain Access > My Certificates > right-click > Export, a password-protected .p12 file) and keep it somewhere safe: if it is lost, every user will have to reinstall by hand once. Never share it.
+
+A self-signed certificate does not remove the Gatekeeper warning on the first installation: other people must right-click HandyBar.app and choose Open once. Only an Apple Developer ID signature with notarization avoids that.
 
 ### Identifier change in build 17
 
 Up to build 16 the app identifier was `local.handybar`; it is now `io.github.florentchevallier.HandyBar`. On first launch, HandyBar copies the old preferences (chosen Click, shortcuts, settings) to the new identifier. macOS sees a new app: grant Bluetooth and Accessibility again, and remove the old HandyBar entry from System Settings > Privacy & Security > Accessibility.
 
-### Optional Sparkle updates
+## Updates
 
-The standard build requires no Sparkle files. For an update-enabled app, download and extract Sparkle 2.9.0 from [its releases](https://github.com/sparkle-project/Sparkle/releases/tag/2.9.0), then run its `bin/generate_keys` tool. Keep the private key in your Keychain. Pass only the public key to the build.
+HandyBar checks the latest release of this repository at launch and once a day; **Check for Updates…** in the menu checks now. When a newer build is published, the menu shows **Install Build N…**. HandyBar then downloads `HandyBar.zip`, compares it with the SHA-256 digest that GitHub publishes for the attachment, checks that the app inside is signed with the same certificate as the installed copy, replaces itself and restarts. Anything else is refused and the installed copy is left unchanged; the release page can still be opened.
 
-```sh
-SPARKLE_DIR=/path/to/extracted/Sparkle \
-HANDYBAR_APPCAST_URL=https://example.com/appcast.xml \
-HANDYBAR_SPARKLE_PUBLIC_KEY=base64_public_key \
-sh build.sh
-```
+The app must run from a folder it can write to (Applications is fine for an administrator account). A copy that macOS runs from a temporary location, or the Terminal executable, only offers the release page.
 
-Replace the example URL with your published HTTPS appcast. This enables **Check for Updates…** in the Finder app and schedules a daily check. Sparkle verifies the downloaded archive before extraction. It only installs updates after user confirmation. The Terminal executable remains available without Sparkle.
+### Publishing a release
 
-To publish a test update, increase `CFBundleVersion`, rebuild with the same feed and public key, and archive the complete app with `ditto -c -k --keepParent HandyBar.app HandyBar.zip`. Use Sparkle's `bin/sign_update HandyBar.zip` and use the emitted signature and length in the appcast enclosure. Use the higher build number as `sparkle:version`. Host the ZIP and appcast over HTTPS, then check for updates from an older update-enabled build. For a first installation from GitHub, macOS may still warn about a build without Apple Developer ID signing and notarization.
+1. Raise `CFBundleVersion` in `Sources/Info.plist` and run `sh build.sh` with the "HandyBar Dev" certificate.
+2. Run `sh release.sh`. It checks the signature and creates `HandyBar.zip` with `ditto` (ignored by Git).
+3. On GitHub, create a release with the tag `build-N` (N = the new `CFBundleVersion`) and attach `HandyBar.zip`, keeping that exact name. Do not mark it as a pre-release: the updater reads the latest release only.
 
 ## Use
 
@@ -101,6 +100,8 @@ Check that keyboard output is on, the destination app is in front, and the launc
 - `Sources/ControllerWindow.swift`: native controller picker and shortcut recorder.
 - `Sources/Shortcuts.swift`: keyboard shortcuts and per-controller preferences.
 - `Sources/PreferencesMigration.swift`: one-time copy of the preferences saved under the old identifier.
+- `Sources/Updater.swift`: update check and installation from the GitHub releases.
+- `release.sh`: packages the signed app as `HandyBar.zip` for a release.
 - `Sources/main.swift`: Bluetooth (CoreBluetooth), keys (CGEvent), options.
 - `Sources/Info.plist`: provides the bundle identity, build number, and Bluetooth usage text for both launch methods.
 - `docs/protocol.md`: what is known about each controller.

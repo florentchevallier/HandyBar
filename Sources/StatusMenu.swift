@@ -47,11 +47,13 @@ final class StatusMenu: NSObject {
     private let battery = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let connectionAction = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let outputToggle = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let updates = NSMenuItem(title: "Check for Updates…", action: nil, keyEquivalent: "")
     private var outputEnabled: Bool
     var onOutput: ((Bool) -> Void)?
     var onConnectionAction: (() -> Void)?
     var onDiagnostics: (() -> Void)?
     var onControllers: (() -> Void)?
+    var onUpdates: (() -> Void)?
     private let onQuit: () -> Void
 
     init(outputEnabled: Bool, onQuit: @escaping () -> Void) {
@@ -86,6 +88,9 @@ final class StatusMenu: NSObject {
         let diagnostics = NSMenuItem(title: "Controller Diagnostics…", action: #selector(openDiagnostics), keyEquivalent: "")
         diagnostics.target = self
         menu.addItem(diagnostics)
+        updates.target = self
+        updates.action = #selector(checkUpdates)
+        menu.addItem(updates)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit HandyBar", action: #selector(quitHandyBar), keyEquivalent: "")
         quit.target = self
@@ -94,11 +99,14 @@ final class StatusMenu: NSObject {
         update(.starting, controllerName: nil, batteryLevel: nil)
     }
 
-    func addUpdateCommand(target: AnyObject, action: Selector) {
-        guard let menu = item.menu else { return }
-        let updates = NSMenuItem(title: "Check for Updates…", action: action, keyEquivalent: "")
-        updates.target = target
-        menu.insertItem(updates, at: menu.numberOfItems - 1)
+    /// Shows "Install Build N…" while a newer release is known.
+    func setAvailableUpdate(build: Int?) {
+        updates.title = build.map { "Install Build \($0)…" } ?? "Check for Updates…"
+    }
+
+    func setUpdateBusy(_ busy: Bool) {
+        updates.isEnabled = !busy
+        if busy { updates.title = "Downloading Update…" }
     }
 
     func update(_ connection: ConnectionStatus, controllerName: String?, batteryLevel: Int?) {
@@ -135,6 +143,10 @@ final class StatusMenu: NSObject {
 
     @objc private func openDiagnostics() {
         onDiagnostics?()
+    }
+
+    @objc private func checkUpdates() {
+        onUpdates?()
     }
 
     @objc private func quitHandyBar() {
