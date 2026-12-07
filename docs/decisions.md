@@ -112,4 +112,14 @@ One section per delivery, newest last. Sections h1 to h9 come before the numbere
 - `release.sh`: checks that HandyBar.app is signed with the stable identity, then creates `HandyBar.zip` with `ditto` (a Finder zip may damage the signature) and recalls the tag to use.
 - Correction to build 17: the self-signed certificate also helps other people, as long as every release is signed with it. macOS keeps their permissions across updates, and the updater accepts the next release. It does not remove the Gatekeeper warning on the first installation. The certificate must be exported (.p12) and kept safe.
 - Downloaded files are not marked as quarantined (URLSession), so the updated app opens without a new Gatekeeper prompt; the signature check above is what replaces that protection.
-- Tests: self-test extended with the tag parsing, the SHA-256 digest, the reading of a release (attachment chosen by name, digest in lowercase, release without attachment, other tag, invalid answer). Not compiled in Claude's environment. Not tested yet: a real update, which needs two published releases (build 18, then a build 19 to update to).
+- Tests: self-test extended with the tag parsing, the SHA-256 digest, the reading of a release (attachment chosen by name, digest in lowercase, release without attachment, other tag, invalid answer). Not compiled in Claude's environment. Verified on the Mac: self-test, `release.sh`, and a real update from an installed build 18 to a published build 19 (download, checks, replacement, restart). `release.sh` first read the signature with `codesign -dv`, which does not print the `Authority` lines: fixed to `-dvv`.
+
+## Build 19 — Update test release (2026-12-07)
+- Same code as build 18 with the build number raised, published as release `build-19` to test the updater end to end.
+
+## Release in one command (after build 19)
+- `sh release.sh` now raises `CFBundleVersion`, builds, signs, checks the signature and the build number of the app, and creates `HandyBar.zip`; it then shows the zip in Finder and opens the GitHub "new release" page with the tag `build-N` and a title filled in. Publishing stays a manual step on GitHub.
+- It stops before changing anything if the "HandyBar Dev" identity is missing, and puts the old build number back if a later step fails. `--no-bump` packages the current build again.
+- Releases are universal (Intel and Apple Silicon, macOS 13 or later): the development Mac is an Intel iMac, and a build for its architecture only would need Rosetta on Apple Silicon.
+- The new build number still has to be committed and pushed before publishing, so the tag created by GitHub points to it.
+- Not run in Claude's environment (macOS tools).

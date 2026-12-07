@@ -68,9 +68,16 @@ The app must run from a folder it can write to (Applications is fine for an admi
 
 ### Publishing a release
 
-1. Raise `CFBundleVersion` in `Sources/Info.plist` and run `sh build.sh` with the "HandyBar Dev" certificate.
-2. Run `sh release.sh`. It checks the signature and creates `HandyBar.zip` with `ditto` (ignored by Git).
-3. On GitHub, create a release with the tag `build-N` (N = the new `CFBundleVersion`) and attach `HandyBar.zip`, keeping that exact name. Do not mark it as a pre-release: the updater reads the latest release only.
+```
+sh release.sh
+```
+
+This raises `CFBundleVersion` in `Sources/Info.plist`, builds a universal app (Intel and Apple Silicon) signed with the "HandyBar Dev" certificate, checks the signature and creates `HandyBar.zip` with `ditto` (ignored by Git). If anything fails, the build number is put back. It then shows the zip in Finder and opens the GitHub page for a new release, with the tag `build-N` filled in.
+
+1. Commit and push the new build number, so the tag points to it.
+2. On the GitHub page, attach `HandyBar.zip` (keep that exact name) and publish. Do not mark it as a pre-release: the updater reads the latest release only.
+
+`sh release.sh --no-bump` packages the current build number again, for example after a failed upload.
 
 ## Use
 
@@ -101,7 +108,7 @@ Check that keyboard output is on, the destination app is in front, and the launc
 - `Sources/Shortcuts.swift`: keyboard shortcuts and per-controller preferences.
 - `Sources/PreferencesMigration.swift`: one-time copy of the preferences saved under the old identifier.
 - `Sources/Updater.swift`: update check and installation from the GitHub releases.
-- `release.sh`: packages the signed app as `HandyBar.zip` for a release.
+- `release.sh`: raises the build number, builds, signs and packages `HandyBar.zip` for a release.
 - `Sources/main.swift`: Bluetooth (CoreBluetooth), keys (CGEvent), options.
 - `Sources/Info.plist`: provides the bundle identity, build number, and Bluetooth usage text for both launch methods.
 - `docs/protocol.md`: what is known about each controller.
