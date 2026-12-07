@@ -11,7 +11,22 @@ func runSelfTest() -> Int32 {
         if ok { print("ok    \(label)") } else { failures += 1; print("FAIL  \(label)") }
     }
 
-    check(Bundle.main.bundleIdentifier == "local.handybar", "launcher uses the existing preferences identifier")
+    check(Bundle.main.bundleIdentifier == "io.github.florentchevallier.HandyBar", "launcher uses the public identifier")
+
+    // Preferences migration from the old identifier (temporary domains, removed afterwards)
+    let oldDomain = "HandyBar.SelfTest.old.\(UUID().uuidString)"
+    let newDomain = "HandyBar.SelfTest.new.\(UUID().uuidString)"
+    let store = UserDefaults.standard
+    store.setPersistentDomain(["idleMinutes": 7], forName: oldDomain)
+    check(migratePreferences(from: oldDomain, to: newDomain), "old preferences are copied")
+    check(store.persistentDomain(forName: newDomain)?["idleMinutes"] as? Int == 7, "copied value is kept")
+    store.setPersistentDomain(["idleMinutes": 9], forName: oldDomain)
+    check(!migratePreferences(from: oldDomain, to: newDomain), "existing preferences are never overwritten")
+    check(store.persistentDomain(forName: newDomain)?["idleMinutes"] as? Int == 7, "current value left unchanged")
+    check(!migratePreferences(from: "HandyBar.SelfTest.missing.\(UUID().uuidString)", to: newDomain), "nothing to copy without old preferences")
+    check(!migratePreferences(from: newDomain, to: newDomain), "same identifier: nothing to do")
+    store.removePersistentDomain(forName: oldDomain)
+    store.removePersistentDomain(forName: newDomain)
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
     check((build.flatMap(Int.init) ?? 0) > 0, "launcher exposes a numeric build number")
 

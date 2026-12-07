@@ -107,6 +107,17 @@ final class KeySender {
     }
 }
 
+// MARK: - Timers
+
+/// Timers run in the common modes so they keep firing while a menu or a window is being tracked
+/// (a held button must keep repeating while the status menu is open).
+@discardableResult
+func commonTimer(after interval: TimeInterval, repeats: Bool, _ block: @escaping (Timer) -> Void) -> Timer {
+    let timer = Timer(timeInterval: interval, repeats: repeats, block: block)
+    RunLoop.main.add(timer, forMode: .common)
+    return timer
+}
+
 // MARK: - Bluetooth
 
 struct ControllerIdleTimeout {
@@ -177,7 +188,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         tracker.configure(holdDuration: preferences.holdDuration, chordsEnabled: preferences.chordsEnabled)
         central = CBCentralManager(delegate: self, queue: nil)
         // A silent controller must not leave the preview or repeats stuck.
-        watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        watchdog = commonTimer(after: 0.5, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             let now = ProcessInfo.processInfo.systemUptime
             if self.held != .none, now - self.lastButtonPacket > 1 {
@@ -211,7 +222,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         gestureTimer?.invalidate()
         guard let deadline = tracker.deadline else { return }
         let delay = max(0.001, deadline - ProcessInfo.processInfo.systemUptime)
-        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+        gestureTimer = commonTimer(after: delay, repeats: false) { [weak self] _ in
             guard let self = self else { return }
             let now = ProcessInfo.processInfo.systemUptime
             guard now - self.lastButtonPacket <= 1 else {
@@ -221,8 +232,6 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             for gesture in self.tracker.advance(to: now) { self.perform(gesture) }
             self.scheduleHold()
         }
-        gestureTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func perform(_ gesture: ClickGesture) {
@@ -241,10 +250,10 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard shortcut == nil, let tap = fallback, options.repeatOn,
               held == (tap == .plus ? .plus : .minus) else { return }
         let delay = max(0.05, options.repeatDelay - (tracker.holdDuration ?? 0))
-        repeatTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+        repeatTimer = commonTimer(after: delay, repeats: false) { [weak self] _ in
             guard let self = self, self.repeatIsCurrent else { return }
             self.keys.tap(action)
-            self.repeatTimer = Timer.scheduledTimer(withTimeInterval: self.options.repeatEvery, repeats: true) { [weak self] timer in
+            self.repeatTimer = commonTimer(after: self.options.repeatEvery, repeats: true) { [weak self] timer in
                 guard let self = self, self.repeatIsCurrent else {
                     timer.invalidate()
                     return
@@ -463,7 +472,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         say("Connecting to \(device.choice.title)…")
         central.connect(peripheral, options: nil)
         connectTimeout?.invalidate()
-        connectTimeout = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+        connectTimeout = commonTimer(after: 15, repeats: false) { [weak self] _ in
             guard let self = self, let c = self.click, self.status == .connecting else { return }
             say("The Click did not become ready in time.")
             self.central.cancelPeripheralConnection(c)
@@ -590,6 +599,12 @@ let options = parseOptions(arguments)
 let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
 if !AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary) {
     say("Accessibility not allowed yet: System Settings > Privacy & Security > Accessibility, allow HandyBar or the Terminal app used to launch it, then start handybar again.")
+}
+
+// Preferences were stored under "local.handybar" up to build 16: copy them once.
+if let identifier = Bundle.main.bundleIdentifier,
+   migratePreferences(from: legacyPreferencesDomain, to: identifier) {
+    say("Preferences copied from the previous identifier (\(legacyPreferencesDomain)).")
 }
 
 let application = NSApplication.shared

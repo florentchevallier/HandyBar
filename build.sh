@@ -7,8 +7,24 @@ compile_slice() {
   swiftc -O -swift-version 5 \
     Sources/ClickProtocol.swift Sources/ClickGestures.swift Sources/SelfTest.swift Sources/StatusMenu.swift \
     Sources/DiagnosticProtocol.swift Sources/ControllerDiagnostics.swift \
-    Sources/Shortcuts.swift Sources/ControllerWindow.swift Sources/main.swift \
+    Sources/Shortcuts.swift Sources/ControllerWindow.swift Sources/PreferencesMigration.swift Sources/main.swift \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Sources/Info.plist "$@"
+}
+
+# Sign with a stable identity so macOS keeps the Accessibility permission from one build to the next.
+# Default: a self-signed "HandyBar Dev" certificate in the login keychain (see README, "Signing").
+# Without it, fall back to an ad-hoc signature: macOS may then ask for Accessibility again after each build.
+identity=${HANDYBAR_SIGN_IDENTITY:-HandyBar Dev}
+if security find-identity -p codesigning 2>/dev/null | grep -Fq "\"$identity\""; then
+  sign_id=$identity
+  echo "Signing with \"$identity\"."
+else
+  sign_id=-
+  echo "Signing identity \"$identity\" not found: using an ad-hoc signature." >&2
+fi
+
+sign() {
+  codesign --force --sign "$sign_id" "$@"
 }
 
 compile() {
@@ -18,10 +34,10 @@ compile() {
     compile_slice -target x86_64-apple-macosx13.0 -o "$stage/x86_64" "$@"
     compile_slice -target arm64-apple-macosx13.0 -o "$stage/arm64" "$@"
     lipo -create "$stage/x86_64" "$stage/arm64" -output "$output"
-    codesign --force --sign - "$output"
   else
     compile_slice -o "$output" "$@"
   fi
+  sign "$output"
 }
 
 if [ -n "${SPARKLE_DIR:-}${HANDYBAR_APPCAST_URL:-}${HANDYBAR_SPARKLE_PUBLIC_KEY:-}" ]; then
@@ -70,11 +86,10 @@ if [ -n "${SPARKLE_DIR:-}" ]; then
   "$app/Contents/MacOS/handybar" --self-test
 else
   cp "$stage/handybar" "$app/Contents/MacOS/handybar"
-  if [ "${HANDYBAR_UNIVERSAL:-0}" = 1 ]; then
-    codesign --force --sign - "$app"
-    codesign --verify --strict "$app"
-  fi
 fi
+# Sign the bundle last (the Sparkle framework, when present, keeps its own signature).
+sign "$app"
+codesign --verify --strict "$app"
 
 # Replace the previous output only after the new executable passes its self-test.
 mv -f "$stage/handybar" ./handybar

@@ -1,6 +1,6 @@
 # HandyBar — decisions
 
-One section per delivery, newest last.
+One section per delivery, newest last. Sections h1 to h9 come before the numbered builds; from build 10 on, each section is named after the build number shown in the app (`CFBundleVersion`) and in the git tag `build-N`.
 
 ## h1 — First version, from the Zwift Click bridge (2026-12-04)
 - Origin: a small macOS command-line tool written to shift virtual gears in Pedal Mania with a Zwift Click. Pedal Mania shifts with the Up / Down arrows but does not read the Click, and the existing bridge app limits its free version to 40 button presses a day. The tool worked on the first real test (connection, gears, held button repeat) and becomes its own project.
@@ -59,25 +59,46 @@ One section per delivery, newest last.
 - Place Connect and Disconnect below the menu battery row. Group shortcut assignments by button with separate Tap and Hold columns. Use ⊕ and ⊖ for button labels in the window.
 - Use compact, centered columns with larger shortcut controls and button symbols.
 
-## h10 — Configurable gestures and race mode (2026-12-05)
+## Build 10 — Configurable gestures and race mode (2026-12-05)
 - Save separate toggles for long presses and both-button gestures. Keep both enabled and the 300 ms hold threshold by default, with a configurable range of 50–5,000 ms.
 - With only both-button gestures enabled, allow a 50 ms window to catch the second press. With both options off, dispatch each button on its press with no recognition timer.
-- Put Hold and Dual clic (⊕ and ⊖) above the mapping grid and apply toggles immediately. Save the Hold threshold separately with Apply and show the saved value. Dim inactive mappings while allowing edits.
+- Put Hold and Dual click (⊕ and ⊖) above the mapping grid and apply toggles immediately. Save the Hold threshold separately with Apply and show the saved value. Dim inactive mappings while allowing edits.
 - Keep the preferred Click and its shortcuts available offline. Show the numbered build, author credit, and repository link in the window footer. Store the build number in the embedded Info.plist and increment it for each validated version.
 - Organize Controllers into Device configuration, Commands, and Auto-disconnect. Explain focused-window preview in a tooltip and show a status line only when keyboard output is off.
 
-## h11 — Finder-launchable macOS app (2026-12-05)
+## Build 11 — Finder-launchable macOS app (2026-12-05)
 - Package the tested executable as HandyBar.app and retain the Terminal executable for logs and self-tests. Use a single Info.plist and keep the existing local.handybar identifier for preferences.
 - Keep the app in the menu bar and document the first-launch permissions. Update checking is scheduled for a later build with downloadable releases.
 
-## h12 — Opt-in Sparkle updates (2026-12-05)
+## Build 12 — Opt-in Sparkle updates (2026-12-05)
 - Keep the ordinary build and Terminal executable independent of Sparkle. An explicitly configured Finder build embeds the framework, an HTTPS appcast URL and a public EdDSA key.
 - Use Sparkle's standard update dialog, a daily discovery interval, verification before extraction, and user-confirmed installation. Keep the signing key outside the repository.
 
-# Build 14 — Guided controller diagnostics
+## Build 13 — Sparkle test build
+- Tag `build-13` points to the Build 12 commit: no separate change is recorded in the repository for this build number.
 
+## Build 14 — Guided controller diagnostics (2026-12-05)
 - Keep diagnostics in a separate window in HandyBar. Discovery starts only when a session begins and stops at completion, when the window closes, or after ten minutes.
 - Pause the regular Click bridge during a session so the diagnostic connection has exclusive use of the target and cannot generate keyboard events. Resume the regular bridge afterward.
 - Use one guided sequence per model. The Ride uses two concurrent connections and tests each side's power cycle while the other side is still usable. The Click V2 sequence tests both physical modules over the one connection reported by Zwift Insider.
 - Export a local text report with prompts, skips, sampled packets, GATT characteristics, and macOS peripheral IDs. Treat slot-count-based side detection as a candidate until it has been confirmed on hardware.
 - Offer an opt-in universal macOS 13+ build for sharing the diagnostic app across Intel and Apple Silicon Macs. Sparkle remains optional.
+
+## Build 15 — App icon (2026-12-05)
+- Add `Resources/HandyBar.icns` and package it in HandyBar.app (`CFBundleIconFile`). Version raised to build 15.
+- Summarised afterwards from the commits "Add HandyBar app icon" and "Bump HandyBar to build 15".
+
+## Build 16 — Accessibility setup and key previews (2026-12-06)
+- Clarify in the README and the app how to grant Accessibility, to HandyBar.app or to the Terminal app that launches `./handybar`, and how the Controllers window previews keys without sending them.
+- Summarised afterwards from the commit "Clarify Accessibility setup and key previews in Build 16".
+
+## Build 17 — Stable signing, public identifier, review fixes (2026-12-07)
+- Sign the executable and the app with a stable identity: a self-signed "HandyBar Dev" certificate by default (`HANDYBAR_SIGN_IDENTITY` to change it), ad-hoc only when it is missing. With an ad-hoc or missing signature, macOS ties the Accessibility permission to one particular build and may ask again after every rebuild. Builds for other people will need an Apple Developer ID and notarization; a self-signed certificate only helps on the Mac that holds it.
+- The non-universal build was not signed before (on Intel the linker adds no signature); every build is now signed and checked with `codesign --verify --strict`. With Sparkle, the framework keeps its own signature and the bundle is signed last.
+- Identifier `io.github.florentchevallier.HandyBar` instead of `local.handybar`, before the app is shared: preferences, permissions and Sparkle depend on it, and changing it later would cost users their settings. On first launch, the old preferences domain is copied once into the new one if the new one is still empty; the old domain is kept so an older build still works. Bluetooth and Accessibility must be granted again once.
+- `Info.plist`: add `CFBundleShortVersionString` 0.1 (shown by Finder and Sparkle) and `LSMinimumSystemVersion` 13.0 (matches the universal build target).
+- Every timer of the bridge (watchdog, repeat, connection timeout, gestures) runs in the common run loop modes, so a held button keeps repeating while the status menu is open.
+- Label "Dual clic" corrected to "Dual click".
+- `docs/protocol.md`: remove the browser identifiers of the tested Ride controllers (useless in a public repository) and rewrite the Click V2 section around the built-in diagnostics.
+- Not changed: shortcuts with modifiers still put the modifiers on the key event only, without separate modifier key presses. Most apps accept it; if a game ignores a combination, look here first.
+- Tests: self-test extended with the public identifier and the preferences copy (copied once, never overwrites, nothing to copy, same identifier). Written in Claude's environment, which has no Swift compiler: not compiled or run there. To check on the Mac: build with and without the certificate, self-test, preferences found after the identifier change, Accessibility kept after a second build, repeat while the menu is open.

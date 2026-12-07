@@ -12,7 +12,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private let outputStatus = NSTextField(labelWithString: "")
     private var held: HeldButtons = .none
     private var latestGesture: String?
-    private let chordsEnabled = NSButton(checkboxWithTitle: "Dual clic (⊕ and ⊖)", target: nil, action: nil)
+    private let chordsEnabled = NSButton(checkboxWithTitle: "Dual click (⊕ and ⊖)", target: nil, action: nil)
     private let holdEnabled = NSButton(checkboxWithTitle: "Hold", target: nil, action: nil)
     private let holdMilliseconds = NSTextField(string: "")
     private let applyHold = NSButton(title: "Apply", target: nil, action: nil)

@@ -24,7 +24,7 @@ Tested: hardware A.0, firmware 1.1.0. **Supported by HandyBar.**
 Tested once: hardware B.0, firmware 1.2.0, from a log taken with a diagnostic page. **Not supported yet.**
 
 - Two separate Bluetooth devices, the left and the right controller, both named "Zwift Ride". Each needs its own connection.
-- Both sides use service `0xFC82` and answer the `RideOn` handshake. No encryption was visible in the diagnostic test. Both diagnostic logs show the UUID suffix `-19ca-4651-86e5-fa29dcdd09d1`. Characteristic `00000003` accepts the handshake (write without response), `00000004` indicates the `RideOn` reply, and `00000002` notifies button frames. Characteristic `00000006` is readable, writable and supports indications. The Chrome logs show truncated IDs `3C2EUCIu…` (left) and `TdCCAVfE…` (right). Capture the macOS peripheral UUIDs separately.
+- Both sides use service `0xFC82` and answer the `RideOn` handshake. No encryption was visible in the diagnostic test. Both diagnostic logs show the UUID suffix `-19ca-4651-86e5-fa29dcdd09d1`. Characteristic `00000003` accepts the handshake (write without response), `00000004` indicates the `RideOn` reply, and `00000002` notifies button frames. Characteristic `00000006` is readable, writable and supports indications.
 - `0x15` (one byte): keepalive. `0x19`: battery, as on the Click.
 - Button message: type `0x23`. Field 1 is a 32-bit mask in inverted logic: all bits at 1 = nothing pressed, a bit at 0 = that button pressed. Bits seen (confirmed by the order the buttons were pressed in):
 
@@ -44,6 +44,6 @@ Tested once: hardware B.0, firmware 1.2.0, from a log taken with a diagnostic pa
 
 ## Zwift Click V2
 
-Nothing logged yet. Unofficial apps report that it may need to be unlocked through Zwift, or work on one side only without that. To find out, connect it with a diagnostic page that logs every notification (only the `RideOn` handshake is sent) and record each button press in a known order.
+No capture from a Click V2 has been verified yet. Unofficial apps report that it may need to be unlocked through Zwift, or that it works on one side only without that.
 
-The [Click V2 overview](https://zwiftinsider.com/click-v2-announced/) reports one Bluetooth connection for the two bridged modules. The guided test checks four arrows and minus on the left, and Y/A/B/Z and plus on the right, and logs whether both sides emit data over that connection. No protocol capture from a Click V2 has been verified yet.
+The [Click V2 overview](https://zwiftinsider.com/click-v2-announced/) reports one Bluetooth connection for the two bridged modules. To capture it, use **Controller Diagnostics…** in the HandyBar menu and choose Click V2: the guided test checks four arrows and minus on the left, Y/A/B/Z and plus on the right, and logs whether both sides send data over that connection. Only the `RideOn` handshake is sent. Share the result with **Copy Diagnostic Report**.
