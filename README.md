@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/icon.png" width="128" alt="HandyBar icon"></p>
+
 # HandyBar
 
 Turn the buttons of smart bike handlebar controllers into keyboard keys on macOS, to steer and shift in any indoor cycling app.
@@ -5,6 +7,18 @@ Turn the buttons of smart bike handlebar controllers into keyboard keys on macOS
 Many indoor cycling apps can be driven from the keyboard but do not read every handlebar controller. HandyBar connects to the controller over Bluetooth and types the keys for you.
 
 > HandyBar is an independent project. It is not affiliated with, endorsed by or connected to Zwift, Inc. "Zwift", "Zwift Click" and "Zwift Ride" are trademarks of their owners and are used here only to say which devices HandyBar works with.
+
+## What it looks like
+
+HandyBar lives in the menu bar (a bicycle icon), with no Dock icon. The menu shows the connected controller and its battery, and turns the keyboard output on or off:
+
+<p align="center"><img src="docs/images/menu.png" width="194" alt="HandyBar menu: controller connected, battery, Disconnect, Keyboard Output, Controllers, Controller Diagnostics, Check for Updates, Quit"></p>
+
+**Controllers…** opens the settings: the controller to use, the live state of its buttons, and the key sent for each gesture (tap, hold, both buttons together):
+
+<p align="center"><img src="docs/images/controllers-window.png" width="572" alt="HandyBar Controllers window with the connected Zwift Click, hold and dual click options, the shortcut grid and auto-disconnect"></p>
+
+In this example, set up for Pedal Mania, holding "+" or "−" sends Left or Right (to choose a way at a junction), tapping both buttons sends U (turn around) and holding both sends P (pause).
 
 ## Status
 
