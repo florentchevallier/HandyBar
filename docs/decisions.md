@@ -123,3 +123,10 @@ One section per delivery, newest last. Sections h1 to h9 come before the numbere
 - Releases are universal (Intel and Apple Silicon, macOS 13 or later): the development Mac is an Intel iMac, and a build for its architecture only would need Rosetta on Apple Silicon.
 - The new build number still has to be committed and pushed before publishing, so the tag created by GitHub points to it.
 - Not run in Claude's environment (macOS tools).
+
+## Click V2 protocol notes (documentation only, after build 19)
+- Read five unofficial projects that drive the Click V2 (Swift Click, BikeControl, clickbridge, zwift-click-keyboard-mapper, openbridge-zwift-v2) and gathered their protocol facts in `docs/protocol.md`, with their source and their disagreements. Only facts are reused: their licences (GPL-3.0, non-commercial, none) are not compatible with copying code into an MIT project.
+- Next step for Click V2 support: identify the model and the side from the manufacturer data byte instead of the name, decode the `0x23` mask (shared with the Ride), and handle the right side first.
+- The left side may be locked by Zwift. HandyBar will detect and report a locked side, and will not unlock it through Zwift's servers (private endpoints, against Zwift's terms of use) or through the firmware update service.
+- Not decided yet: the extended handshake (`RideOn 02 03`), the keepalive, and the `0x18` restart before sleep. All three wait for a capture from a real Click V2.
+- No code changed, no self-test change.
