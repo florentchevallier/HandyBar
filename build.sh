@@ -3,6 +3,15 @@
 set -eu
 cd "$(dirname "$0")"
 
+# Stop early on a Mac older than the app's minimum (LSMinimumSystemVersion in Sources/Info.plist):
+# its compiler lacks frameworks HandyBar uses (CryptoKit), and the app would not open there anyway.
+min_macos=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" Sources/Info.plist)
+this_macos=$(sw_vers -productVersion)
+if [ "${this_macos%%.*}" -lt "${min_macos%%.*}" ]; then
+  echo "HandyBar needs macOS $min_macos or later to build and run (this Mac: macOS $this_macos)." >&2
+  exit 1
+fi
+
 compile_slice() {
   swiftc -O -swift-version 5 \
     Sources/ClickProtocol.swift Sources/ClickGestures.swift Sources/SelfTest.swift Sources/StatusMenu.swift \

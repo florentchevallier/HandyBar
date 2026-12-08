@@ -22,7 +22,7 @@ In this example, set up for Pedal Mania, holding "+" or "−" sends Left or Righ
 
 ## Status
 
-Early macOS version. Open HandyBar.app and check the bicycle icon in the menu bar for the connected controller name and battery level.
+Early macOS version. Requires macOS 13 Ventura or later, on an Intel or Apple Silicon Mac. Open HandyBar.app and check the bicycle icon in the menu bar for the connected controller name and battery level.
 
 | Controller | Status |
 |---|---|

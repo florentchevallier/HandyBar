@@ -130,3 +130,9 @@ One section per delivery, newest last. Sections h1 to h9 come before the numbere
 - The left side may be locked by Zwift. HandyBar will detect and report a locked side, and will not unlock it through Zwift's servers (private endpoints, against Zwift's terms of use) or through the firmware update service.
 - Not decided yet: the extended handshake (`RideOn 02 03`), the keepalive, and the `0x18` restart before sleep. All three wait for a capture from a real Click V2.
 - No code changed, no self-test change.
+
+## Minimum macOS version stated (after build 19)
+- HandyBar stays on macOS 13 or later. Tried on a Mac running macOS 10.14.6: the release app refuses to open (`LSMinimumSystemVersion` 13.0) and `build.sh` stopped on `no such module 'CryptoKit'` (CryptoKit needs macOS 10.15; that Mac's Command Line Tools only have Swift 5.0.1).
+- Supporting 10.14 was set aside: it would mean a lower build target, an updater without CryptoKit, an audit of every newer API and a second configuration that is rarely tested, for a Mac with no real need for HandyBar.
+- `build.sh` now reads the minimum from `Sources/Info.plist` and stops at once with a clear message on an older macOS, instead of a compiler error. The README states the requirement under "Status".
+- No Swift code changed, no self-test change. Not run in Claude's environment (no macOS tools): to check, `sh build.sh` on the iMac (builds as before) and on the 10.14 Mac (clear message, nothing built).
