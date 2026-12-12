@@ -150,3 +150,10 @@ One section per delivery, newest last. Sections h1 to h9 come before the numbere
 - Consequence for future Ride support, not decided yet: one connection to the left side could be enough, with the right side as a fallback; inputs seen on both connections would need to be counted once; paddles need a threshold.
 - Script version 2: macOS 11 reported each connection twice, which ran the service discovery twice; the script now handles a connection once. Not compiled in Claude's environment.
 - No app code changed, no self-test change.
+
+## macOS 11 minimum (after build 19)
+- The only Zwift Ride available for testing is on a Mac with macOS 11.7, so HandyBar now runs on macOS 11 or later (`LSMinimumSystemVersion` 11.0). Ride support will be tested there with the same build.
+- The sources use no API newer than macOS 11 (no async/await, SwiftUI, `SMAppService` or `MenuBarExtra`); the compiler checks this at each build. CryptoKit needs macOS 10.15. 10.14 stays set aside.
+- `build.sh` now passes `-target <arch>-apple-macosx<minimum>` to every slice, read from `Info.plist`. Before, the single-architecture build had no target and followed the macOS version of the Mac that built it.
+- Building and running now have separate minimums: building still needs macOS 13 (the sources need a recent Swift compiler; macOS 11.7 there had Swift 5.1.3), and `build.sh` says to build on a newer Mac and copy the app. The README states both.
+- No Swift code changed, no self-test change. Not compiled in Claude's environment. To check on the iMac: `sh build.sh`, then `otool -l handybar | grep -A4 LC_BUILD_VERSION` shows `minos 11.0`, and the Click works as before. Not run on macOS 11 or 12 yet.

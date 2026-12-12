@@ -3,12 +3,15 @@
 set -eu
 cd "$(dirname "$0")"
 
-# Stop early on a Mac older than the app's minimum (LSMinimumSystemVersion in Sources/Info.plist):
-# its compiler lacks frameworks HandyBar uses (CryptoKit), and the app would not open there anyway.
+# The app runs on the macOS version set by LSMinimumSystemVersion in Sources/Info.plist, and every slice
+# is compiled for that version. Building needs a newer Mac: the sources use Swift features of recent
+# compilers, which the Command Line Tools of older macOS versions do not have.
 min_macos=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" Sources/Info.plist)
+build_macos=13
 this_macos=$(sw_vers -productVersion)
-if [ "${this_macos%%.*}" -lt "${min_macos%%.*}" ]; then
-  echo "HandyBar needs macOS $min_macos or later to build and run (this Mac: macOS $this_macos)." >&2
+if [ "${this_macos%%.*}" -lt "$build_macos" ]; then
+  echo "Building HandyBar needs macOS $build_macos or later (this Mac: macOS $this_macos)." >&2
+  echo "The built app runs on macOS $min_macos or later: build it on a newer Mac and copy HandyBar.app." >&2
   exit 1
 fi
 
@@ -41,11 +44,11 @@ compile() {
   output=$1
   shift
   if [ "${HANDYBAR_UNIVERSAL:-0}" = 1 ]; then
-    compile_slice -target x86_64-apple-macosx13.0 -o "$stage/x86_64" "$@"
-    compile_slice -target arm64-apple-macosx13.0 -o "$stage/arm64" "$@"
+    compile_slice -target "x86_64-apple-macosx$min_macos" -o "$stage/x86_64" "$@"
+    compile_slice -target "arm64-apple-macosx$min_macos" -o "$stage/arm64" "$@"
     lipo -create "$stage/x86_64" "$stage/arm64" -output "$output"
   else
-    compile_slice -o "$output" "$@"
+    compile_slice -target "$(uname -m)-apple-macosx$min_macos" -o "$output" "$@"
   fi
   sign "$output"
 }

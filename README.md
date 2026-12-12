@@ -22,7 +22,7 @@ In this example, set up for Pedal Mania, holding "+" or "−" sends Left or Righ
 
 ## Status
 
-Early macOS version. Requires macOS 13 Ventura or later, on an Intel or Apple Silicon Mac. Open HandyBar.app and check the bicycle icon in the menu bar for the connected controller name and battery level.
+Early macOS version. Requires macOS 11 Big Sur or later, on an Intel or Apple Silicon Mac. Open HandyBar.app and check the bicycle icon in the menu bar for the connected controller name and battery level.
 
 | Controller | Status |
 |---|---|
@@ -48,7 +48,7 @@ Choose a Click and edit its keyboard shortcuts in **Controllers…** from the me
 
 ## Build
 
-Needs macOS 13 or later and the Command Line Tools (`xcode-select --install`). No Xcode project, no dependency.
+Needs macOS 13 or later and the Command Line Tools (`xcode-select --install`). The built app runs on macOS 11 or later, so it can be built on a newer Mac and copied to an older one. No Xcode project, no dependency.
 
 ```
 sh build.sh
@@ -136,4 +136,4 @@ MIT, see `LICENSE`.
 
 Quit Zwift and keep unrelated controllers asleep. Open **Controller Diagnostics…** from the HandyBar menu, choose the device model, and start a session. Follow the prompts, advancing after each test or skipping any step you cannot perform. Use **Copy Diagnostic Report** to share the result. The report includes macOS Bluetooth peripheral identifiers and a sample of the received packets. The keyboard bridge pauses during the session.
 
-To build a diagnostic app for both Intel and Apple Silicon Macs running macOS 13 or later, use `HANDYBAR_UNIVERSAL=1 ./build.sh`. Quit any other running copy of HandyBar before opening the diagnostic build.
+To build a diagnostic app for both Intel and Apple Silicon Macs running macOS 11 or later, use `HANDYBAR_UNIVERSAL=1 ./build.sh`. Quit any other running copy of HandyBar before opening the diagnostic build.
