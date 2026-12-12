@@ -37,7 +37,17 @@ final class RideCell: NSBox {
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 1
-        contentView = stack
+        // An NSBox takes no size from its content: give the cell a fixed size and pin the stack inside it.
+        let content = NSView()
+        content.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        contentView = content
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            widthAnchor.constraint(equalToConstant: 72),
+            heightAnchor.constraint(equalToConstant: 62)
+        ])
         applyHighlight()
     }
 

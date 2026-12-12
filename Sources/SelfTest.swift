@@ -305,9 +305,9 @@ func runSelfTest() -> Int32 {
         check(reloaded.rideShortcut(for: .leftPaddleIn, hold: true) == nil, "Ride shortcuts can be reset")
         check(ControllerChoice(id: rideControllerID, name: rideName).title == "Zwift Ride", "Ride is listed once, without a device suffix")
         preferences.preferred = rideControllerID
-        preferences.preferredControllerName = nil
+        preferences.preferredControllerName = "Zwift Click"
         check(reloaded.controllerChoices(includingOffline: []).first?.title == "Zwift Ride · Offline",
-              "offline Ride keeps its name")
+              "offline Ride keeps its name even after a Click")
     } else {
         check(false, "temporary preferences domain available")
     }

@@ -125,8 +125,9 @@ final class ControllerPreferences {
 
     func controllerChoices(includingOffline controllers: [ControllerChoice]) -> [ControllerChoice] {
         guard let id = preferred, !controllers.contains(where: { $0.id == id }) else { return controllers }
-        let fallbackName = id == rideControllerID ? rideName : "Zwift Click"
-        let offline = ControllerChoice(id: id, name: preferredControllerName ?? fallbackName, isOffline: true)
+        // The saved name may be another controller's when the Ride was chosen without being in range.
+        let name = id == rideControllerID ? rideName : preferredControllerName ?? "Zwift Click"
+        let offline = ControllerChoice(id: id, name: name, isOffline: true)
         return [offline] + controllers
     }
 

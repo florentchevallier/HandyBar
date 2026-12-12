@@ -169,3 +169,8 @@ One section per delivery, newest last. Sections h1 to h9 come before the numbere
 - The Ride frame decoder moved to `Sources/RideProtocol.swift` and is shared with the diagnostics (`RideDiagnosticFrame` is now an alias). Clicks still look only for their own service, so a Click V2 that also exposes `FC82` behaves as before.
 - Self-test: frames rebuilt from the capture (left Up, Y relayed by the left side, Zwift buttons, paddle thresholds and bounce, paddle signs), side from the manufacturer data, tap and hold timing, Ride preferences. Also fixed the warning on an empty array in the update test.
 - Not compiled in Claude's environment. To check: `sh build.sh` on the iMac (self-test included), the Click as before, then a test build on the macOS 11.7 Mac with the Ride.
+
+## Ride settings fixes (after build 20)
+- Build 20 showed the Ride's grid with its column titles but no boxes: an `NSBox` takes no size from its content, so the grid gave each box a zero size and the window did not grow. Each box now has a fixed size (72 × 62 points) with its content pinned inside.
+- An offline Ride was listed under the last saved controller name ("Zwift Click · Offline") when it became the preferred controller without being in range. It is now always listed as "Zwift Ride". The self-test covers this case.
+- Seen on the iMac with the Ride set as preferred controller by hand (`defaults write … preferredController`), before any test with a Ride. Not compiled in Claude's environment.
