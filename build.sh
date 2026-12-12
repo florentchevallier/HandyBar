@@ -17,7 +17,7 @@ fi
 
 compile_slice() {
   swiftc -O -swift-version 5 \
-    Sources/ClickProtocol.swift Sources/ClickGestures.swift Sources/SelfTest.swift Sources/StatusMenu.swift \
+    Sources/ClickProtocol.swift Sources/RideProtocol.swift Sources/ClickGestures.swift Sources/SelfTest.swift Sources/StatusMenu.swift \
     Sources/DiagnosticProtocol.swift Sources/ControllerDiagnostics.swift \
     Sources/Shortcuts.swift Sources/ControllerWindow.swift Sources/PreferencesMigration.swift \
     Sources/Updater.swift Sources/main.swift \

@@ -35,45 +35,17 @@ enum DiagnosticModel: String, CaseIterable {
     }
 }
 
-struct RideDiagnosticFrame: Equatable {
-    let pressed: UInt32
-    let slots: [Int: Int]
+/// The diagnostics decode Ride frames with the app's decoder (RideProtocol.swift).
+typealias RideDiagnosticFrame = RideFrame
 
+extension RideFrame {
+    /// The left side sends 4 paddle slots, the right side 2. A frame relayed by the left side
+    /// for a right-side input still has 4 slots: this names the connection, not the button.
     var side: String {
         switch slots.count {
         case 4: return "left candidate"
         case 2: return "right candidate"
         default: return "side unknown"
         }
-    }
-
-    init?(_ bytes: [UInt8]) {
-        guard bytes.first == 0x23 else { return nil }
-        var index = 1
-        func readVarint() -> UInt32? {
-            var value: UInt32 = 0
-            for shift in stride(from: 0, through: 28, by: 7) {
-                guard index < bytes.count else { return nil }
-                let byte = bytes[index]
-                index += 1
-                if shift == 28 && byte > 15 { return nil }
-                value |= UInt32(byte & 0x7f) << shift
-                if byte < 128 { return value }
-            }
-            return nil
-        }
-
-        guard readVarint() == 0x08, let mask = readVarint() else { return nil }
-        var slots: [Int: Int] = [:]
-        while index < bytes.count {
-            guard readVarint() == 0x1a, let size = readVarint(), size <= bytes.count - index else { return nil }
-            let end = index + Int(size)
-            guard readVarint() == 0x08, let slot = readVarint(),
-                  readVarint() == 0x10, let value = readVarint(), index == end,
-                  slots[Int(slot)] == nil else { return nil }
-            slots[Int(slot)] = Int(value >> 1) ^ -Int(value & 1)
-        }
-        self.pressed = ~mask
-        self.slots = slots
     }
 }

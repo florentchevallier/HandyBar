@@ -22,7 +22,7 @@ Tested: hardware A.0, firmware 1.1.0. **Supported by HandyBar.**
 
 ## Zwift Ride
 
-Tested twice: hardware B.0, firmware 1.2.0 on both sides. First from a log taken with a diagnostic page, then with the guided test of `tools/ride-diagnostic.swift` on macOS 11.7 (2026-12-11), which confirmed every button and both paddles. **Not supported yet.**
+Tested twice: hardware B.0, firmware 1.2.0 on both sides. First from a log taken with a diagnostic page, then with the guided test of `tools/ride-diagnostic.swift` on macOS 11.7 (2026-12-11), which confirmed every button and both paddles. **Supported by HandyBar after build 19, not yet tested with a Ride.**
 
 ### Devices
 

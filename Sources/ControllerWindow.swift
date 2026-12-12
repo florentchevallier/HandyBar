@@ -1,6 +1,64 @@
 import AppKit
 
+/// One Ride control in the settings window: its name, then its tap and hold shortcuts.
+/// It lights up while the control is pressed on the connected Ride.
+final class RideCell: NSBox {
+    let input: RideInput
+    let tapButton = NSButton(title: "", target: nil, action: nil)
+    let holdButton = NSButton(title: "", target: nil, action: nil)
+
+    init(_ input: RideInput, target: AnyObject, action: Selector) {
+        self.input = input
+        super.init(frame: .zero)
+        boxType = .custom
+        titlePosition = .noTitle
+        cornerRadius = 6
+        borderWidth = 1
+        contentViewMargins = NSSize(width: 3, height: 3)
+        let name = NSTextField(labelWithString: input.name)
+        name.font = .systemFont(ofSize: 11, weight: .semibold)
+        func row(_ title: String, _ button: NSButton, hold: Bool) -> NSStackView {
+            let label = NSTextField(labelWithString: title)
+            label.font = .systemFont(ofSize: 10)
+            label.textColor = .secondaryLabelColor
+            button.bezelStyle = .recessed
+            button.controlSize = .small
+            button.font = .systemFont(ofSize: 11)
+            button.target = target
+            button.action = action
+            button.setAccessibilityLabel("\(input.title) \(hold ? "hold" : "tap")")
+            button.widthAnchor.constraint(equalToConstant: 40).isActive = true
+            let stack = NSStackView(views: [label, button])
+            stack.spacing = 2
+            label.widthAnchor.constraint(equalToConstant: 22).isActive = true
+            return stack
+        }
+        let stack = NSStackView(views: [name, row("Tap", tapButton, hold: false), row("Hold", holdButton, hold: true)])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 1
+        contentView = stack
+        applyHighlight()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    var highlighted = false {
+        didSet { applyHighlight() }
+    }
+
+    private func applyHighlight() {
+        fillColor = highlighted ? NSColor.controlAccentColor.withAlphaComponent(0.18) : .clear
+        borderColor = highlighted ? .controlAccentColor : .separatorColor
+    }
+}
+
 final class ControllerWindow: NSWindow, NSWindowDelegate {
+    private enum CaptureTarget: Equatable {
+        case click(ClickGesture)
+        case ride(RideInput, hold: Bool)
+    }
+
     private let devices = NSPopUpButton()
     private let connect = NSButton(title: "Connect", target: nil, action: nil)
     private let status = NSTextField(labelWithString: "")
@@ -26,7 +84,13 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private let escape = NSButton(title: "Use Esc", target: nil, action: nil)
     private let captureHint = NSTextField(labelWithString: "Click a shortcut, then press the new keys.")
     private var choices: [ControllerChoice] = []
-    private var capturing: ClickGesture?
+    private var capturing: CaptureTarget?
+    private var rideCells: [RideInput: RideCell] = [:]
+    private var rideHeld: Set<RideInput> = []
+    private let rideGrid = NSStackView()
+    private let clickPreview = NSStackView()
+    private let mappings = NSGridView()
+    private var showingRide: Bool?
     private var monitor: Any?
     private var activeID: UUID?
     private var connection: ConnectionStatus = .starting
@@ -89,7 +153,8 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         ])
 
         let picker = NSStackView(views: [devices, connect])
-        let preview = NSStackView(views: [pressedPlus, pressedMinus])
+        let preview = clickPreview
+        preview.setViews([pressedPlus, pressedMinus], in: .leading)
         preview.spacing = 16
         let previewHint = "When this window is focused, HandyBar previews commands here without sending keystrokes."
         for view in [pressedPlus, pressedMinus, lastGesture] { view.toolTip = previewHint }
@@ -113,12 +178,12 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         }
 
         dualMappingLabel.font = .systemFont(ofSize: 20, weight: .medium)
-        let mappings = NSGridView(views: [
+        for row in [
             [NSGridCell.emptyContentView, NSTextField(labelWithString: "Tap"), holdHeading],
             [buttonLabel("⊕"), shortcutButton(.plus), shortcutButton(.longPlus)],
             [buttonLabel("⊖"), shortcutButton(.minus), shortcutButton(.longMinus)],
             [dualMappingLabel, shortcutButton(.both), shortcutButton(.longBoth)]
-        ])
+        ] { mappings.addRow(with: row) }
         mappings.columnSpacing = 14
         mappings.rowSpacing = 4
         for index in 0..<mappings.numberOfColumns {
@@ -140,7 +205,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         let content = NSStackView(views: [
             sectionHeading("Device configuration"), picker, status, battery, preview, lastGesture, outputStatus,
             commandSeparator, sectionHeading("Commands"), holdSettings, chordsEnabled,
-            mappings, captureControls, reset,
+            mappings, rideGrid, captureControls, reset,
             disconnectSeparator, sectionHeading("Auto-disconnect"), idleSettings
         ])
         content.orientation = .vertical
@@ -187,10 +252,73 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
             idleMinutes.widthAnchor.constraint(equalToConstant: 52),
             holdMilliseconds.widthAnchor.constraint(equalToConstant: 54)
         ])
+        buildRideGrid()
         updateConnection(.starting, controllerName: nil, batteryLevel: nil)
         updateOutput(preferences.outputEnabled)
         update(controllers: [], active: nil)
         center()
+    }
+
+    /// The Ride's controls, laid out like the controller: D-pad or Y/Z/A/B in a cross, then the side buttons,
+    /// then the Zwift button and the paddle.
+    private func buildRideGrid() {
+        func cell(_ input: RideInput) -> RideCell {
+            let cell = RideCell(input, target: self, action: #selector(recordRideShortcut(_:)))
+            rideCells[input] = cell
+            return cell
+        }
+        func column(_ title: String, _ cross: [RideInput], _ rest: [RideInput]) -> NSStackView {
+            let empty = NSGridCell.emptyContentView
+            let grid = NSGridView(views: [
+                [empty, cell(cross[0]), empty],
+                [cell(cross[1]), empty, cell(cross[2])],
+                [empty, cell(cross[3]), empty],
+                [cell(rest[0]), cell(rest[1]), cell(rest[2])],
+                [cell(rest[3]), cell(rest[4]), cell(rest[5])]
+            ])
+            grid.rowSpacing = 5
+            grid.columnSpacing = 5
+            for index in 0..<grid.numberOfColumns { grid.column(at: index).width = 72 }
+            let heading = NSTextField(labelWithString: title)
+            heading.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .medium)
+            let stack = NSStackView(views: [heading, grid])
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 4
+            return stack
+        }
+        let left = column("Left", [.up, .left, .right, .down],
+                          [.leftTop, .leftMiddle, .leftBottom, .leftZwift, .leftPaddleIn, .leftPaddleOut])
+        let right = column("Right", [.y, .z, .a, .b],
+                           [.rightTop, .rightMiddle, .rightBottom, .rightZwift, .rightPaddleIn, .rightPaddleOut])
+        let columns = NSStackView(views: [left, right])
+        columns.alignment = .top
+        columns.spacing = 16
+        let hint = NSTextField(labelWithString: "Press a control on the Ride to find it. Holding Zwift turns that side off.")
+        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        hint.textColor = .secondaryLabelColor
+        rideGrid.setViews([columns, hint], in: .leading)
+        rideGrid.orientation = .vertical
+        rideGrid.alignment = .leading
+        rideGrid.spacing = 6
+    }
+
+    private var selectedIsRide: Bool { selectedController?.isRide == true }
+
+    /// The Ride's grid is wider and taller than the Click's: resize the window, keeping its top edge.
+    private func fitToController() {
+        let ride = selectedIsRide
+        guard ride != showingRide, let view = contentView else { return }
+        showingRide = ride
+        let top = frame.maxY
+        let width: CGFloat = ride ? 520 : 460
+        setContentSize(NSSize(width: width, height: contentRect(forFrameRect: frame).height))
+        view.layoutSubtreeIfNeeded()
+        let height = ride ? max(601, view.fittingSize.height) : 601
+        setContentSize(NSSize(width: width, height: height))
+        var moved = frame
+        moved.origin.y = top - moved.height
+        setFrame(moved, display: true)
     }
 
     @objc private func toggleHolds() {
@@ -258,7 +386,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         if choices != updatedChoices || devices.numberOfItems == 0 {
             choices = updatedChoices
             devices.removeAllItems()
-            if choices.isEmpty { devices.addItem(withTitle: "Wake a Click to find it") }
+            if choices.isEmpty { devices.addItem(withTitle: "Wake a controller to find it") }
             for choice in choices { devices.addItem(withTitle: choice.title) }
             if let index = choices.firstIndex(where: { $0.id == previous ?? active ?? preferences.preferred }) {
                 devices.selectItem(at: index)
@@ -297,10 +425,26 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
 
     @objc private func recordShortcut(_ sender: NSButton) {
         guard let gesture = shortcutButtons.first(where: { $0.value === sender })?.key else { return }
-        record(gesture)
+        record(.click(gesture))
     }
 
-    private func record(_ button: ClickGesture) {
+    @objc private func recordRideShortcut(_ sender: NSButton) {
+        guard let cell = rideCells.values.first(where: { $0.tapButton === sender || $0.holdButton === sender }) else { return }
+        let hold = cell.holdButton === sender
+        guard !hold || cell.input.allowsHold else { return }
+        record(.ride(cell.input, hold: hold))
+    }
+
+    private func store(_ shortcut: Shortcut?, for target: CaptureTarget, controller id: UUID) {
+        switch target {
+        case let .click(gesture):
+            preferences.setShortcut(shortcut, for: gesture, controller: id)
+        case let .ride(input, hold):
+            preferences.setRideShortcut(shortcut, for: input, hold: hold)
+        }
+    }
+
+    private func record(_ button: CaptureTarget) {
         guard selectedID != nil else { return }
         stopCapture()
         capturing = button
@@ -314,7 +458,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
             let plainEscape = shortcut == .escape
             let plainDelete = shortcut.code == 51 && shortcut.modifiers == 0
             if !event.isARepeat, !plainEscape {
-                self.preferences.setShortcut(plainDelete ? nil : shortcut, for: button, controller: id)
+                self.store(plainDelete ? nil : shortcut, for: button, controller: id)
                 self.onEdit?(id)
             }
             if !event.isARepeat {
@@ -329,8 +473,8 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     @objc private func assignEscape() { assignPreset(.escape) }
 
     private func assignPreset(_ shortcut: Shortcut) {
-        guard let gesture = capturing, let id = selectedID else { return }
-        preferences.setShortcut(shortcut, for: gesture, controller: id)
+        guard let target = capturing, let id = selectedID else { return }
+        store(shortcut, for: target, controller: id)
         onEdit?(id)
         stopCapture()
         refreshShortcuts()
@@ -339,8 +483,12 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     @objc private func resetShortcuts() {
         guard let id = selectedID else { return }
         stopCapture()
-        for gesture in ClickGesture.allCases {
-            preferences.setShortcut(nil, for: gesture, controller: id)
+        if selectedIsRide {
+            preferences.resetRideShortcuts()
+        } else {
+            for gesture in ClickGesture.allCases {
+                preferences.setShortcut(nil, for: gesture, controller: id)
+            }
         }
         onEdit?(id)
         refreshShortcuts()
@@ -372,17 +520,35 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         applyHold.isEnabled = holdsOn
         holdHeading.alphaValue = holdsOn ? 1 : 0.55
         dualMappingLabel.alphaValue = chordsOn ? 1 : 0.55
+        let ride = selectedIsRide
+        mappings.isHidden = ride
+        chordsEnabled.isHidden = ride
+        clickPreview.isHidden = ride
+        rideGrid.isHidden = !ride
         for (gesture, button) in shortcutButtons {
             let isActive = (holdsOn || !gesture.isHold) && (chordsOn || !gesture.isChord)
             button.isEnabled = id != nil
             button.alphaValue = isActive ? 1 : 0.55
             button.title = shortcutTitle(gesture, id: id)
         }
+        for (input, cell) in rideCells {
+            cell.tapButton.title = rideTitle(input, hold: false)
+            cell.holdButton.title = input.allowsHold ? rideTitle(input, hold: true) : "Off"
+            cell.holdButton.isEnabled = input.allowsHold
+            cell.holdButton.alphaValue = input.allowsHold && holdsOn ? 1 : 0.55
+            cell.holdButton.toolTip = input.allowsHold ? nil : "Holding the Zwift button turns this side off."
+        }
+        fitToController()
+    }
+
+    private func rideTitle(_ input: RideInput, hold: Bool) -> String {
+        if capturing == .ride(input, hold: hold) { return "…" }
+        return preferences.rideShortcut(for: input, hold: hold)?.title ?? "—"
     }
 
     private func shortcutTitle(_ button: ClickGesture, id: UUID?) -> String {
         guard let id = id else { return "—" }
-        if capturing == button { return "Recording…" }
+        if capturing == .click(button) { return "Recording…" }
         let fallback = button.singleTapFallback == nil ? "Unassigned" : "Use Tap"
         return preferences.shortcut(for: button, controller: id, swap: swap)?.title ?? fallback
     }
@@ -398,6 +564,12 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         refreshPreview()
     }
 
+    func updateRidePreview(_ held: Set<RideInput>, _ gesture: String?) {
+        rideHeld = held
+        if let gesture = gesture { latestGesture = gesture }
+        refreshPreview()
+    }
+
     private func refreshPreview() {
         let showingActive = selectedID != nil && selectedID == activeID
         let plusDown = showingActive && held.hasPlus
@@ -406,6 +578,9 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         pressedMinus.stringValue = minusDown ? "⊖ Pressed" : "⊖ Released"
         pressedPlus.textColor = plusDown ? .controlAccentColor : .secondaryLabelColor
         pressedMinus.textColor = minusDown ? .controlAccentColor : .secondaryLabelColor
+        for (input, cell) in rideCells {
+            cell.highlighted = showingActive && rideHeld.contains(input)
+        }
         if selectedController?.isOffline == true {
             lastGesture.stringValue = "Wake this controller to connect"
         } else {

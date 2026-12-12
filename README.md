@@ -27,7 +27,7 @@ Early macOS version. Requires macOS 11 Big Sur or later, on an Intel or Apple Si
 | Controller | Status |
 |---|---|
 | Zwift Click (first version, hardware A.0) | Works: "+" defaults to Up, "−" defaults to Down |
-| Zwift Ride | Protocol decoded (see `docs/protocol.md`), not supported yet |
+| Zwift Ride (hardware B.0) | New, not yet tested with a Ride: D-pad defaults to the arrows, other controls start unassigned |
 | Zwift Click V2 | Unknown, log needed |
 
 Choose a Click and edit its keyboard shortcuts in **Controllers…** from the menu bar. The saved Click remains editable when it is offline. The build number appears at the bottom of the window.
@@ -45,6 +45,8 @@ Choose a Click and edit its keyboard shortcuts in **Controllers…** from the me
 - With long presses enabled, a tap fires on release and a hold fires at the saved threshold. If both-button gestures are enabled, a combined hold is timed from when both buttons are down.
 - With long presses off, the optional two-button gesture uses a 50 ms window after the first press. Turn both options off for race mode: each button fires on press without a gesture timer.
 - An unassigned single hold uses its tap shortcut and repeats it by default. An assigned hold sends its own shortcut once.
+- A Zwift Ride appears once in **Controllers…**, whichever side is awake. HandyBar connects to its left side, which also passes on the right side's controls, and to the right side only when the left one is off. The window lays the controls out like the Ride: D-pad, Y/Z/A/B, the three side buttons, the Zwift button and both paddle directions on each side, each with a tap and a hold shortcut. A control lights up while it is pressed.
+- On the Ride, a control without a hold shortcut fires on press; with one, the tap fires on release and the hold at the saved threshold. A paddle fires once it is pushed most of the way, so a light touch does nothing. The Zwift buttons have no hold: holding one turns that side off. There is no repeat and no two-control gesture.
 
 ## Build
 

@@ -1,5 +1,5 @@
-// HandyBar (handybar): turns the two Zwift Click buttons into keyboard shortcuts.
-// The default tap assignments are "+" for Up and "−" for Down.
+// HandyBar (handybar): turns the buttons of a Zwift Click or Zwift Ride into keyboard shortcuts.
+// The default tap assignments are "+" for Up and "−" for Down on the Click, the arrows on the Ride's D-pad.
 // Build and use: see README.md at the root of the repository.
 
 import Foundation
@@ -137,7 +137,8 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     let options: Options
     let keys: KeySender
     private var central: CBCentralManager!
-    private var click: CBPeripheral?
+    private var click: CBPeripheral?          // the connected device (a Click, or one side of a Ride)
+    private var activeID: UUID?                // its controller identifier (rideControllerID for a Ride)
     private var discovered: [UUID: (peripheral: CBPeripheral, choice: ControllerChoice)] = [:]
     private var queuedSelection: UUID?
     private var pickerOpen = false
@@ -153,6 +154,15 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var repeatTimer: Timer?
     private var lastButtonPacket: TimeInterval = 0
     var onPreview: ((HeldButtons, String?) -> Void)?
+    // Ride: both sides seen, the side connected, and its inputs (RideProtocol.swift).
+    private var rideSides: [RideSide: CBPeripheral] = [:]
+    private var rideConnectedSide: RideSide?
+    private var rideFallback: Timer?
+    private var rideState = RideInputState()
+    private var rideTracker = RideGestureTracker()
+    private var rideTimer: Timer?
+    private var handshakeSent = false
+    var onRidePreview: ((Set<RideInput>, String?) -> Void)?
     private var watchdog: Timer?
     private var connectTimeout: Timer?
     private var battery: Int?
@@ -168,9 +178,15 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
     private let onStatusChange: (ConnectionStatus, String?, Int?) -> Void
 
-    private let serviceID = CBUUID(string: clickService)
+    private let serviceIDs = [CBUUID(string: clickService), CBUUID(string: rideServiceID)]
     private let notifyID = CBUUID(string: clickNotify)
     private let writeID = CBUUID(string: clickWrite)
+    private let replyID = CBUUID(string: rideReply)
+
+    private var rideActive: Bool { activeID == rideControllerID }
+
+    /// Connected to the right side of a Ride: keep looking for the left side, which relays both sides.
+    private var rideWaitsForLeft: Bool { rideActive && click != nil && rideConnectedSide != .left }
 
     init(options: Options, preferences: ControllerPreferences,
          onStatusChange: @escaping (ConnectionStatus, String?, Int?) -> Void,
@@ -182,6 +198,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         self.keys = KeySender()
         super.init()
         tracker.configure(holdDuration: preferences.holdDuration, chordsEnabled: preferences.chordsEnabled)
+        rideTracker.configure(holdDuration: preferences.holdDuration)
         central = CBCentralManager(delegate: self, queue: nil)
         // A silent controller must not leave the preview or repeats stuck.
         watchdog = commonTimer(after: 0.5, repeats: true) { [weak self] _ in
@@ -231,7 +248,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func perform(_ gesture: ClickGesture) {
-        guard let id = click?.identifier else { return }
+        guard let id = activeID else { return }
         let shortcut = preferences.shortcut(for: gesture, controller: id, swap: options.swap)
         let fallback = gesture.singleTapFallback
         let action = shortcut ?? fallback.flatMap {
@@ -259,16 +276,51 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
 
+    // Ride: one shortcut per press, a tap or a hold (no repeat, no chords).
+    private func receiveRide(_ frame: RideFrame) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let pressed = rideState.update(with: frame)
+        if pressed != rideTracker.held {
+            idleTimeout.recordActivity(at: now)
+            onRidePreview?(pressed, nil)
+        }
+        let gestures = rideTracker.update(pressed, at: now) { input in
+            self.preferences.rideShortcut(for: input, hold: true) != nil
+        }
+        for gesture in gestures { performRide(gesture) }
+        scheduleRideHold()
+    }
+
+    private func scheduleRideHold() {
+        rideTimer?.invalidate()
+        guard let deadline = rideTracker.deadline else { return }
+        let delay = max(0.001, deadline - ProcessInfo.processInfo.systemUptime)
+        rideTimer = commonTimer(after: delay, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            for gesture in self.rideTracker.advance(to: ProcessInfo.processInfo.systemUptime) { self.performRide(gesture) }
+            self.scheduleRideHold()
+        }
+    }
+
+    private func performRide(_ gesture: RideGesture) {
+        let action = preferences.rideShortcut(for: gesture.input, hold: gesture.hold)
+        let keyPreview = action.map { "Assigned key: \($0.title)" } ?? "No key assigned"
+        onRidePreview?(rideTracker.held, "\(gesture.title) · \(keyPreview)")
+        guard preferences.outputEnabled, let action = action else { return }
+        keys.tap(action)
+    }
+
     private var repeatIsCurrent: Bool {
         preferences.outputEnabled && ProcessInfo.processInfo.systemUptime - lastButtonPacket <= 1
     }
 
     func shortcutsDidChange(for controller: UUID) {
-        if click?.identifier == controller { cancelGesture() }
+        if activeID == controller { cancelGesture() }
     }
 
     func holdSettingsDidChange() {
         tracker.configure(holdDuration: preferences.holdDuration, chordsEnabled: preferences.chordsEnabled)
+        rideTracker.configure(holdDuration: preferences.holdDuration)
         cancelGesture()
     }
 
@@ -281,6 +333,8 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         repeatTimer?.invalidate()
         gestureTimer?.invalidate()
         tracker.reset(waitForRelease: held != .none)
+        rideTimer?.invalidate()
+        rideTracker.cancelPending()
     }
 
     private func resetInput() {
@@ -288,6 +342,9 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         tracker.reset()
         held = .none
         onPreview?(held, nil)
+        rideTracker.reset()
+        rideState.reset()
+        onRidePreview?([], nil)
     }
 
     // Scan / connect
@@ -297,23 +354,23 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             publishControllers()
             scan()
         } else if (click != nil || pauseReason != nil), central.state == .poweredOn {
-            if central.isScanning { central.stopScan() }
+            if central.isScanning && !rideWaitsForLeft { central.stopScan() }
             discovered = discovered.filter {
-                $0.key == click?.identifier || $0.key == queuedSelection ||
+                $0.key == activeID || $0.key == queuedSelection ||
                     (pauseReason != nil && $0.key == preferences.preferred)
             }
         }
     }
 
     private func publishConnection() {
-        let name = click.flatMap { discovered[$0.identifier]?.choice.name }
+        let name = activeID.flatMap { discovered[$0]?.choice.name }
         onStatusChange(status, name, battery)
     }
 
     private func publishControllers() {
         guard pickerOpen else { return }
         let choices = discovered.values.map(\.choice).sorted { $0.title < $1.title }
-        onControllersChange(choices, queuedSelection ?? click?.identifier)
+        onControllersChange(choices, queuedSelection ?? activeID)
     }
 
     func setDiagnosticsRunning(_ running: Bool) {
@@ -339,14 +396,14 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 status = preferences.preferred == nil && !discovered.isEmpty ? .choose : .scanning
             }
         }
-        if (pickerOpen || (click == nil && pauseReason == nil)), !central.isScanning {
+        if (pickerOpen || (click == nil && pauseReason == nil) || rideWaitsForLeft), !central.isScanning {
             central.scanForPeripherals(withServices: nil, options: nil)
         }
     }
 
     func selectController(_ id: UUID) {
         guard !stopping, !diagnosticsRunning, central.state == .poweredOn,
-              discovered[id] != nil, id != click?.identifier else { return }
+              discovered[id] != nil, id != activeID else { return }
         pauseReason = nil
         preferences.preferred = id
         preferences.preferredControllerName = discovered[id]?.choice.name
@@ -393,9 +450,9 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         resetInput()
         status = .disconnecting
         if reason == .idle {
-            say("Disconnecting the Click after \(preferences.idleMinutes) min without button activity.")
+            say("Disconnecting the controller after \(preferences.idleMinutes) min without button activity.")
         } else {
-            say("Disconnecting the Click manually.")
+            say("Disconnecting the controller manually.")
         }
         central.cancelPeripheralConnection(current)
     }
@@ -421,6 +478,8 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
         queuedSelection = nil
         discovered.removeAll()
+        rideSides.removeAll()
+        rideFallback?.invalidate()
         resetController()
         switch central.state {
         case .poweredOff:
@@ -441,9 +500,14 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? ""
-        // "Zwift Click" only: the Zwift Hub exposes the same service, and connecting to it
+        // "Zwift Click" and "Zwift Ride" only: the Zwift Hub exposes the same service, and connecting to it
         // would take the control away from the trainer app.
-        guard !stopping, !diagnosticsRunning, central.state == .poweredOn, name.hasPrefix("Zwift Click") else { return }
+        guard !stopping, !diagnosticsRunning, central.state == .poweredOn else { return }
+        if name == rideName {
+            discoverRide(peripheral, advertisementData: advertisementData)
+            return
+        }
+        guard name.hasPrefix("Zwift Click") else { return }
         let id = peripheral.identifier
         if discovered[id] == nil {
             discovered[id] = (peripheral, ControllerChoice(id: id, name: name))
@@ -458,11 +522,60 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
     }
 
+    /// The Ride is one controller with two devices. Its left side relays the right side's inputs,
+    /// so HandyBar connects to the left side, and to the right side only when the left one stays silent.
+    private func discoverRide(_ peripheral: CBPeripheral, advertisementData: [String: Any]) {
+        let id = rideControllerID
+        let side = RideSide(manufacturerData: advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data) ?? .right
+        rideSides[side] = peripheral
+        let choice = ControllerChoice(id: id, name: rideName)
+
+        if rideActive, let current = click, current !== peripheral {
+            // Connected to the right side and the left one is back: move to the left side.
+            guard side == .left, rideConnectedSide != .left, !switching, pauseReason == nil, status == .connected else { return }
+            discovered[id] = (peripheral, choice)
+            say("Moving to the left side of the Ride, which relays both sides.")
+            queuedSelection = id
+            resetInput()
+            connectTimeout?.invalidate()
+            status = .connecting
+            switching = true
+            central.cancelPeripheralConnection(current)
+            return
+        }
+        if click == nil || !rideActive {
+            discovered[id] = (rideSides[.left] ?? peripheral, choice)
+            publishControllers()
+        }
+        guard click == nil, pauseReason == nil else { return }
+        if preferences.preferred == id {
+            preferences.preferredControllerName = rideName
+            if rideSides[.left] != nil {
+                connectController(id)
+            } else if rideFallback == nil {
+                rideFallback = commonTimer(after: 3, repeats: false) { [weak self] _ in
+                    guard let self = self else { return }
+                    self.rideFallback = nil
+                    guard self.click == nil, self.pauseReason == nil, self.preferences.preferred == id,
+                          self.discovered[id] != nil else { return }
+                    say("Left side of the Ride not found: connecting to the right side.")
+                    self.connectController(id)
+                }
+            }
+        } else if preferences.preferred == nil {
+            status = .choose
+        }
+    }
+
     private func connectController(_ id: UUID) {
         guard let device = discovered[id] else { return }
         let peripheral = device.peripheral
-        if !pickerOpen { central.stopScan() }
+        rideFallback?.invalidate()
+        rideFallback = nil
         click = peripheral
+        activeID = id
+        rideConnectedSide = id == rideControllerID ? rideSides.first(where: { $0.value === peripheral })?.key : nil
+        if !pickerOpen && !rideWaitsForLeft { central.stopScan() }
         status = .connecting
         peripheral.delegate = self
         say("Connecting to \(device.choice.title)…")
@@ -470,14 +583,15 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         connectTimeout?.invalidate()
         connectTimeout = commonTimer(after: 15, repeats: false) { [weak self] _ in
             guard let self = self, let c = self.click, self.status == .connecting else { return }
-            say("The Click did not become ready in time.")
+            say("The controller did not become ready in time.")
             self.central.cancelPeripheralConnection(c)
         }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard !stopping, !switching, peripheral === click else { return }
-        peripheral.discoverServices([serviceID])
+        // A Click V2 may also expose FC82: Clicks keep looking for their own service only.
+        peripheral.discoverServices(rideActive ? [CBUUID(string: rideServiceID)] : [CBUUID(string: clickService)])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
@@ -488,14 +602,26 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         guard !stopping, peripheral === click else { return }
-        say("Click disconnected.")
+        say("Controller disconnected.")
         lost()
     }
 
     private func lost() {
         let next = queuedSelection
         queuedSelection = nil
-        if pauseReason == nil, let id = click?.identifier { discovered[id] = nil }
+        if let id = activeID, id == rideControllerID, let gone = click {
+            // Forget the side that left; the other side may still be there.
+            for (side, peripheral) in rideSides where peripheral === gone { rideSides[side] = nil }
+            if pauseReason == nil {
+                if let other = rideSides[.left] ?? rideSides[.right] {
+                    discovered[id] = (other, ControllerChoice(id: id, name: rideName))
+                } else if next != id {
+                    discovered[id] = nil
+                }
+            }
+        } else if pauseReason == nil, let id = activeID {
+            discovered[id] = nil
+        }
         resetController()
         if let next = next, discovered[next] != nil, central.state == .poweredOn {
             connectController(next)
@@ -513,40 +639,59 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         connectTimeout?.invalidate()
         resetInput()
         click = nil
+        activeID = nil
+        rideConnectedSide = nil
+        handshakeSent = false
         battery = nil
         switching = false
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard !stopping, !switching, peripheral === click else { return }
-        guard let service = peripheral.services?.first(where: { $0.uuid == serviceID }) else {
-            say("This device has no Click service.")
+        guard let service = peripheral.services?.first(where: { serviceIDs.contains($0.uuid) }) else {
+            say("This device has no controller service.")
             central.cancelPeripheralConnection(peripheral); return
         }
-        peripheral.discoverCharacteristics([notifyID, writeID], for: service)
+        // The Ride also answers the handshake on 00000004: listen to it too, as the diagnostics did.
+        peripheral.discoverCharacteristics(rideActive ? [notifyID, writeID, replyID] : [notifyID, writeID], for: service)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard !stopping, !switching, peripheral === click else { return }
         guard let notify = service.characteristics?.first(where: { $0.uuid == notifyID }) else {
-            say("Click characteristic 00000002 missing.")
+            say("Controller characteristic 00000002 missing.")
             central.cancelPeripheralConnection(peripheral); return
         }
         peripheral.setNotifyValue(true, for: notify)
+        if rideActive, let reply = service.characteristics?.first(where: { $0.uuid == replyID }),
+           !reply.properties.intersection([.notify, .indicate]).isEmpty {
+            peripheral.setNotifyValue(true, for: reply)
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         guard !stopping, !switching, peripheral === click else { return }
         if let error = error {
-            say("Could not listen to the Click: \(error.localizedDescription)")
+            say("Could not listen to the controller: \(error.localizedDescription)")
             central.cancelPeripheralConnection(peripheral); return
         }
+        let characteristics = characteristic.service?.characteristics ?? []
+        if rideActive {
+            // Send the handshake once both 00000002 and 00000004 are listened to.
+            let listening = characteristics.contains { $0.uuid == notifyID && $0.isNotifying }
+            let replyReady = characteristics.first(where: { $0.uuid == replyID }).map {
+                $0.isNotifying || $0.properties.intersection([.notify, .indicate]).isEmpty
+            } ?? true
+            guard listening, replyReady else { return }
+        }
+        guard !handshakeSent else { return }
         guard characteristic.isNotifying,
-              let write = characteristic.service?.characteristics?.first(where: { $0.uuid == writeID }) else {
-            say("Click characteristic 00000003 missing.")
+              let write = characteristics.first(where: { $0.uuid == writeID }) else {
+            say("Controller characteristic 00000003 missing.")
             central.cancelPeripheralConnection(peripheral); return
         }
-        // The Click stays silent until it has received "RideOn".
+        handshakeSent = true
+        // The controller stays silent until it has received "RideOn".
         let type: CBCharacteristicWriteType =
             (write.properties.contains(.writeWithoutResponse) && !write.properties.contains(.write)) ? .withoutResponse : .withResponse
         peripheral.writeValue(Data(rideOn), for: write, type: type)
@@ -562,25 +707,56 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard !stopping, !switching, peripheral === click else { return }
-        guard error == nil, characteristic.uuid == notifyID, let data = characteristic.value else { return }
-        let message = parseClick([UInt8](data))
+        guard error == nil, let data = characteristic.value else { return }
+        let bytes = [UInt8](data)
+        if rideActive {
+            receiveRideValue(bytes, from: characteristic)
+            return
+        }
+        guard characteristic.uuid == notifyID else { return }
+        let message = parseClick(bytes)
         if status.confirmsConnection(with: message) {
-            connectTimeout?.invalidate()
-            idleTimeout.recordActivity(at: ProcessInfo.processInfo.systemUptime)
-            status = .connected
-            say("Click connected.")
+            confirmConnection()
         }
         switch message {
         case let .buttons(plus, minus):
             receiveButtons(HeldButtons(plus: plus, minus: minus))
         case .battery(let level):
-            if level != battery {
-                battery = level
-                publishConnection()
-                say("Click battery: \(level) %")
-            }
+            updateBattery(level)
         case .other:
             break
+        }
+    }
+
+    private func confirmConnection() {
+        connectTimeout?.invalidate()
+        idleTimeout.recordActivity(at: ProcessInfo.processInfo.systemUptime)
+        status = .connected
+        let name = activeID.flatMap { discovered[$0]?.choice.name } ?? "Controller"
+        let side = rideConnectedSide.map { $0 == .left ? " (left side)" : " (right side)" } ?? ""
+        say("\(name) connected\(side).")
+    }
+
+    private func updateBattery(_ level: Int) {
+        guard level != battery else { return }
+        battery = level
+        publishConnection()
+        say("Controller battery: \(level) %")
+    }
+
+    /// Ride: the "RideOn" reply on 00000004, then input frames and battery levels on 00000002.
+    private func receiveRideValue(_ bytes: [UInt8], from characteristic: CBCharacteristic) {
+        if characteristic.uuid == replyID {
+            if bytes == rideOn, status == .connecting { confirmConnection() }
+            return
+        }
+        guard characteristic.uuid == notifyID else { return }
+        if let frame = RideFrame(bytes) {
+            if status == .connecting { confirmConnection() }
+            receiveRide(frame)
+        } else if case let .battery(level) = parseClick(bytes) {
+            if status == .connecting { confirmConnection() }
+            updateBattery(level)
         }
     }
 }
@@ -605,7 +781,7 @@ if let identifier = Bundle.main.bundleIdentifier,
 
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
-say("Use Controllers… in the HandyBar menu to choose a Click and edit shortcuts.")
+say("Use Controllers… in the HandyBar menu to choose a controller and edit shortcuts.")
 let preferences = ControllerPreferences()
 let statusMenu = StatusMenu(outputEnabled: preferences.outputEnabled, onQuit: requestQuit)
 let controllerWindow = ControllerWindow(preferences: preferences, swap: options.swap)
@@ -614,6 +790,7 @@ let bridge = Bridge(options: options, preferences: preferences, onStatusChange: 
     controllerWindow.updateConnection(state, controllerName: name, batteryLevel: battery)
 }, onControllersChange: controllerWindow.update)
 bridge.onPreview = controllerWindow.updatePreview
+bridge.onRidePreview = controllerWindow.updateRidePreview
 statusMenu.onOutput = { enabled in
     bridge.setOutputEnabled(enabled)
     controllerWindow.updateOutput(enabled)

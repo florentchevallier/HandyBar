@@ -49,7 +49,7 @@ func runSelfTest() -> Int32 {
     check(release?.assetURL?.lastPathComponent == "HandyBar.zip", "the HandyBar.zip attachment is chosen")
     check(release?.assetDigest == "abcdef0123", "attachment digest is read in lowercase")
     check(release?.installable == true, "release with zip and digest can be installed")
-    let bare: [String: Any] = ["tag_name": "build-19", "html_url": "https://github.com/x/y/releases/tag/build-19", "assets": []]
+    let bare: [String: Any] = ["tag_name": "build-19", "html_url": "https://github.com/x/y/releases/tag/build-19", "assets": [] as [Any]]
     let bareRelease = (try? JSONSerialization.data(withJSONObject: bare)).flatMap(parseLatestRelease)
     check(bareRelease?.build == 19 && bareRelease?.installable == false, "release without zip only offers its page")
     let other: [String: Any] = ["tag_name": "v2", "html_url": "https://github.com/x/y/releases/tag/v2"]
@@ -90,6 +90,68 @@ func runSelfTest() -> Int32 {
           "Ride diagnostics exclude other peripherals")
     check(DiagnosticModel.clickV2.steps.count == 11 && DiagnosticModel.clickV2.peripheralCount == 1,
           "Click V2 guides ten button tests on one connection")
+
+    // Zwift Ride, with frames from the 2026-12-11 capture (docs/protocol.md)
+    func rideBytes(_ mask: [UInt8], _ values: [Int]) -> [UInt8] {
+        var bytes: [UInt8] = [0x23, 0x08] + mask
+        for (slot, value) in values.enumerated() {
+            var zigzag = UInt32(value >= 0 ? value * 2 : -value * 2 - 1)
+            var varint: [UInt8] = []
+            repeat {
+                var byte = UInt8(zigzag & 0x7f)
+                zigzag >>= 7
+                if zigzag != 0 { byte |= 0x80 }
+                varint.append(byte)
+            } while zigzag != 0
+            let block: [UInt8] = [0x08, UInt8(slot), 0x10] + varint
+            bytes += [0x1a, UInt8(block.count)] + block
+        }
+        return bytes
+    }
+    let rest: [UInt8] = [0xff, 0xff, 0xff, 0xff, 0x0f]
+    check(rideBytes(rest, [0, 0, 0, 0]) == leftFrame && rideBytes([0xbf, 0xff, 0xff, 0xff, 0x0f], [0, -100]) == rightFrame,
+          "Ride test frames match the capture")
+    check(RideSide(manufacturerData: Data([0x4a, 0x09, 0x08, 0xc4, 0x0e])) == .left
+          && RideSide(manufacturerData: Data([0x4a, 0x09, 0x07, 0x87, 0xe2])) == .right,
+          "Ride side read from the manufacturer data")
+    check(RideSide(manufacturerData: Data([0x4a, 0x09, 0x09])) == nil && RideSide(manufacturerData: nil) == nil,
+          "other manufacturer data names no Ride side")
+    func rideInputs(_ frames: [[UInt8]]) -> [Set<RideInput>] {
+        var state = RideInputState()
+        return frames.compactMap(RideFrame.init).map { state.update(with: $0) }
+    }
+    check(rideInputs([rideBytes([0xfd, 0xff, 0xff, 0xff, 0x0f], [0, 0, 0, 0])]) == [[.up]], "Ride left Up")
+    check(rideInputs([rideBytes([0xbf, 0xff, 0xff, 0xff, 0x0f], [0, 0, 0, 0])]) == [[.y]],
+          "Ride Y relayed by the left side")
+    check(rideInputs([rideBytes([0xff, 0xff, 0xfd, 0xff, 0x0f], [0, 0]), rideBytes([0xff, 0xef, 0xff, 0xff, 0x0f], [0, 0, 0, 0])])
+          == [[.rightZwift], [.leftZwift]], "Ride Zwift buttons use bits 15 and 11")
+    let inward = rideInputs([1, 10, 32, 100, 21, 0].map { rideBytes(rest, [$0, 0, 0, 0]) })
+    check(inward.map { $0.contains(.leftPaddleIn) } == [false, false, false, true, true, false],
+          "Ride paddle fires at 60 and releases below 20")
+    let bounce = rideInputs([2, 54, 100, 5, 0, 1, 2, 1, 0].map { rideBytes(rest, [0, $0]) })
+    let rises = zip([Set<RideInput>()] + bounce, bounce).filter { !$0.0.contains(.rightPaddleOut) && $0.1.contains(.rightPaddleOut) }
+    check(rises.count == 1 && bounce.allSatisfy { !$0.contains(.rightPaddleIn) }, "Ride paddle bounce gives one push")
+    check(rideInputs([rideBytes(rest, [-100, 0, 0, 0]), rideBytes(rest, [0, -100, 0, 0])]) == [[.leftPaddleOut], [.rightPaddleIn]],
+          "Ride paddle signs follow the rider's right")
+
+    var rideTracker = RideGestureTracker()
+    rideTracker.configure(holdDuration: 0.3)
+    let noHold: (RideInput) -> Bool = { _ in false }
+    let withHold: (RideInput) -> Bool = { _ in true }
+    check(rideTracker.update([.a], at: 0, hasHold: noHold) == [RideGesture(input: .a, hold: false)]
+          && rideTracker.update([], at: 0.1, hasHold: noHold).isEmpty, "Ride tap fires on press without a hold")
+    check(rideTracker.update([.b], at: 1, hasHold: withHold).isEmpty && abs((rideTracker.deadline ?? 0) - 1.3) < 1e-9
+          && rideTracker.update([], at: 1.2, hasHold: withHold) == [RideGesture(input: .b, hold: false)],
+          "Ride tap waits for release when a hold is assigned")
+    check(rideTracker.update([.b], at: 2, hasHold: withHold).isEmpty
+          && rideTracker.advance(to: 2.25).isEmpty
+          && rideTracker.advance(to: 2.4) == [RideGesture(input: .b, hold: true)]
+          && rideTracker.update([], at: 2.5, hasHold: withHold).isEmpty, "Ride hold fires once at the threshold")
+    check(rideTracker.update([.rightZwift], at: 3, hasHold: withHold) == [RideGesture(input: .rightZwift, hold: false)],
+          "Ride Zwift button offers no hold")
+    rideTracker.configure(holdDuration: nil)
+    check(rideTracker.update([.rightZwift, .z], at: 4, hasHold: withHold) == [RideGesture(input: .z, hold: false)],
+          "with holds off a Ride tap fires on press")
 
     // Connection readiness
     let buttons = parseClick([0x37, 0x08, 0x01, 0x10, 0x01])
@@ -231,6 +293,21 @@ func runSelfTest() -> Int32 {
         preferences.setShortcut(shortcut, for: .longPlus, controller: first)
         check(reloaded.shortcut(for: .longPlus, controller: first, swap: false) == shortcut, "hold mapping can be reloaded")
         check(reloaded.shortcut(for: .plus, controller: first, swap: false) == .arrow(up: true), "hold mapping leaves tap unchanged")
+
+        check(preferences.rideShortcut(for: .up, hold: false) == .arrow(up: true)
+              && preferences.rideShortcut(for: .left, hold: false) == .arrow(right: false)
+              && preferences.rideShortcut(for: .y, hold: false) == nil
+              && preferences.rideShortcut(for: .up, hold: true) == nil, "Ride D-pad defaults to the arrows, the rest unassigned")
+        preferences.setRideShortcut(shortcut, for: .leftPaddleIn, hold: true)
+        check(reloaded.rideShortcut(for: .leftPaddleIn, hold: true) == shortcut
+              && reloaded.rideShortcut(for: .leftPaddleIn, hold: false) == nil, "Ride hold mapping can be reloaded")
+        preferences.resetRideShortcuts()
+        check(reloaded.rideShortcut(for: .leftPaddleIn, hold: true) == nil, "Ride shortcuts can be reset")
+        check(ControllerChoice(id: rideControllerID, name: rideName).title == "Zwift Ride", "Ride is listed once, without a device suffix")
+        preferences.preferred = rideControllerID
+        preferences.preferredControllerName = nil
+        check(reloaded.controllerChoices(includingOffline: []).first?.title == "Zwift Ride · Offline",
+              "offline Ride keeps its name")
     } else {
         check(false, "temporary preferences domain available")
     }

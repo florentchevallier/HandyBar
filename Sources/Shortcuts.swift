@@ -17,6 +17,10 @@ struct Shortcut: Codable, Equatable {
         Shortcut(code: up ? 126 : 125, modifiers: 0, label: up ? "↑" : "↓")
     }
 
+    static func arrow(right: Bool) -> Shortcut {
+        Shortcut(code: right ? 124 : 123, modifiers: 0, label: right ? "→" : "←")
+    }
+
     var title: String {
         let flags = CGEventFlags(rawValue: modifiers)
         return [
@@ -121,7 +125,8 @@ final class ControllerPreferences {
 
     func controllerChoices(includingOffline controllers: [ControllerChoice]) -> [ControllerChoice] {
         guard let id = preferred, !controllers.contains(where: { $0.id == id }) else { return controllers }
-        let offline = ControllerChoice(id: id, name: preferredControllerName ?? "Zwift Click", isOffline: true)
+        let fallbackName = id == rideControllerID ? rideName : "Zwift Click"
+        let offline = ControllerChoice(id: id, name: preferredControllerName ?? fallbackName, isOffline: true)
         return [offline] + controllers
     }
 
@@ -147,6 +152,42 @@ final class ControllerPreferences {
     private func storageKey(_ button: ClickGesture, _ controller: UUID) -> String {
         "shortcut.\(controller.uuidString).\(button.rawValue)"
     }
+
+    // Ride shortcuts are stored per model, not per device: its two sides have different identifiers.
+    func rideShortcut(for input: RideInput, hold: Bool) -> Shortcut? {
+        if let data = defaults.data(forKey: rideStorageKey(input, hold)),
+           let shortcut = try? JSONDecoder().decode(Shortcut.self, from: data) {
+            return shortcut
+        }
+        guard !hold else { return nil }
+        switch input {
+        case .up: return .arrow(up: true)
+        case .down: return .arrow(up: false)
+        case .left: return .arrow(right: false)
+        case .right: return .arrow(right: true)
+        default: return nil
+        }
+    }
+
+    func setRideShortcut(_ shortcut: Shortcut?, for input: RideInput, hold: Bool) {
+        let key = rideStorageKey(input, hold)
+        if let shortcut = shortcut, let data = try? JSONEncoder().encode(shortcut) {
+            defaults.set(data, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    func resetRideShortcuts() {
+        for input in RideInput.allCases {
+            setRideShortcut(nil, for: input, hold: false)
+            setRideShortcut(nil, for: input, hold: true)
+        }
+    }
+
+    private func rideStorageKey(_ input: RideInput, _ hold: Bool) -> String {
+        "shortcut.ride.\(input.rawValue)\(hold ? ".hold" : "")"
+    }
 }
 
 struct ControllerChoice: Equatable {
@@ -155,7 +196,11 @@ struct ControllerChoice: Equatable {
 
     var isOffline = false
 
+    var isRide: Bool { id == rideControllerID }
+
     var title: String {
-        isOffline ? "\(name) · Offline" : "\(name) · \(id.uuidString.suffix(8))"
+        if isOffline { return "\(name) · Offline" }
+        // The Ride's identifier is shared by its two sides, so its suffix tells nothing.
+        return isRide ? name : "\(name) · \(id.uuidString.suffix(8))"
     }
 }
