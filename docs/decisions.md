@@ -136,3 +136,17 @@ One section per delivery, newest last. Sections h1 to h9 come before the numbere
 - Supporting 10.14 was set aside: it would mean a lower build target, an updater without CryptoKit, an audit of every newer API and a second configuration that is rarely tested, for a Mac with no real need for HandyBar.
 - `build.sh` now reads the minimum from `Sources/Info.plist` and stops at once with a clear message on an older macOS, instead of a compiler error. The README states the requirement under "Status".
 - No Swift code changed, no self-test change. Not run in Claude's environment (no macOS tools): to check, `sh build.sh` on the iMac (builds as before) and on the 10.14 Mac (clear message, nothing built).
+
+## Standalone Ride diagnostic (after build 19)
+- A Ride owner's Mac runs macOS 11.7, which cannot open HandyBar (macOS 13 or later). Patching the build 19 binary to a macOS 11 minimum does not work: dyld stops on `Symbol not found: _$s10Foundation10URLRequestV19_bridgeToObjectiveC…`, because a binary built for macOS 13 expects the Swift Foundation overlay inside `Foundation.framework`. Lowering HandyBar's own target stays possible later, from a Mac with a recent compiler.
+- Added `tools/ride-diagnostic.swift`: one Terminal script, Foundation and CoreBluetooth only, written in Swift 5.1 syntax so that it runs with the Command Line Tools found on that Mac (Swift 5.1.3). It is not part of the app build.
+- It follows the app's Ride sequence and its handshake (`RideOn` only), and adds: the side, direction (inward or outward) and number of times (once for buttons, three times for paddles) in every prompt; a per-step summary of the presses and paddle movements seen; a warning when a step that needs input received nothing; the advertised manufacturer data; a text report saved on the Desktop.
+- The frame decoder repeats `RideDiagnosticFrame` instead of sharing it, so the script stays a single file. Any change to the Ride decoding must be made in both places.
+- No app code changed, no self-test change (the self-test does not cover the script). Not compiled in Claude's environment (no Swift there); first run with a Ride on 2026-12-11, see the next section.
+
+## First Ride capture with the script (after build 19)
+- Ran `tools/ride-diagnostic.swift` on macOS 11.7 with a Ride (hardware B.0, firmware 1.2.0): all 23 steps passed. `swift ride-diagnostic.swift` hung; `swiftc` then running the binary works, so the script header and `docs/protocol.md` now give that command.
+- Rewrote the Ride section of `docs/protocol.md` with the results: manufacturer byte `0x08` left / `0x07` right, the left side relays all right-side inputs, every mask bit confirmed, paddle slots and signs (positive = toward the rider's right), no frame at rest, `0x2a` status messages, power-off and reconnection timing.
+- Consequence for future Ride support, not decided yet: one connection to the left side could be enough, with the right side as a fallback; inputs seen on both connections would need to be counted once; paddles need a threshold.
+- Script version 2: macOS 11 reported each connection twice, which ran the service discovery twice; the script now handles a connection once. Not compiled in Claude's environment.
+- No app code changed, no self-test change.

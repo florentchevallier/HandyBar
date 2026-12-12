@@ -22,12 +22,25 @@ Tested: hardware A.0, firmware 1.1.0. **Supported by HandyBar.**
 
 ## Zwift Ride
 
-Tested once: hardware B.0, firmware 1.2.0, from a log taken with a diagnostic page. **Not supported yet.**
+Tested twice: hardware B.0, firmware 1.2.0 on both sides. First from a log taken with a diagnostic page, then with the guided test of `tools/ride-diagnostic.swift` on macOS 11.7 (2026-12-11), which confirmed every button and both paddles. **Not supported yet.**
 
-- Two separate Bluetooth devices, the left and the right controller, both named "Zwift Ride". Each needs its own connection.
-- Both sides use service `0xFC82` and answer the `RideOn` handshake. No encryption was visible in the diagnostic test. Both diagnostic logs show the UUID suffix `-19ca-4651-86e5-fa29dcdd09d1`. Characteristic `00000003` accepts the handshake (write without response), `00000004` indicates the `RideOn` reply, and `00000002` notifies button frames. Characteristic `00000006` is readable, writable and supports indications.
-- `0x15` (one byte): keepalive. `0x19`: battery, as on the Click.
-- Button message: type `0x23`. Field 1 is a 32-bit mask in inverted logic: all bits at 1 = nothing pressed, a bit at 0 = that button pressed. Bits seen (confirmed by the order the buttons were pressed in):
+### Devices
+
+- Two separate Bluetooth devices, the left and the right controller, both named "Zwift Ride". Each can be connected on its own.
+- Manufacturer data: company identifier `0x094A`, then `0x08` for the left side and `0x07` for the right side (for example `4a 09 08 c4 0e` and `4a 09 07 87 e2`). This byte tells the sides apart before connecting.
+- The left side is the primary module: it relays every input of the right side (buttons and paddle) on its own connection, in its own 4-slot frames. The right side only sends its own inputs. One connection to the left side is enough to read the whole Ride; with both sides connected, each right-side input arrives twice.
+- When the right side is turned off, the left side sends a `0x2a` message with the text "Secondary disconnected". With the left side off, the right side keeps working on its own connection.
+
+### Services and handshake
+
+- Both sides use service `0xFC82` and answer the `RideOn` handshake. No encryption was seen. Characteristic `00000003` accepts the handshake (write without response), `00000004` indicates the `RideOn` reply, and `00000002` notifies the messages below. Characteristic `00000006` is readable, writable and supports indications. Standard battery (`0x180F`) and device information (`0x180A`, "Zwift Inc") services are also present.
+- Right after `RideOn`, each side sends one or two `0x2a` status messages, for example `2a 08 03 12 10 12 0e 08 18 10 00 18 90 03 22 05 ff ff ff ff 1f`. Their meaning is not known; they carry no input.
+
+### Messages on `00000002`
+
+- `0x15` (one byte): keepalive. `19 10 xx`: battery in %, about every 5 s, as on the Click.
+- `0x2a`: status and text messages (see above).
+- `0x23`: inputs. Sent only when something changes, then repeated once or twice; nothing is sent at rest, not even a neutral frame after connecting. Field 1 is a 32-bit mask in inverted logic: all bits at 1 = nothing pressed, a bit at 0 = that button pressed. All bits confirmed on 2026-12-11:
 
 | Bit | Left controller | Bit | Right controller |
 |---|---|---|---|
@@ -40,8 +53,18 @@ Tested once: hardware B.0, firmware 1.2.0, from a log taken with a diagnostic pa
 | 10 | Side button, bottom | 14 | Side button, bottom |
 | 11 | Power button | 15 | Power button |
 
-- Analog paddles: after the mask, length-prefixed blocks `1A length 08 N 10 V`: slot `N`, value `V` in zigzag encoding, from -100 to +100 (`C8 01` = +100, `C7 01` = -100). In these captures, the left controller sends 4 slots and only slot 0 moves; the right one sends 2 and only slot 1 moves. The slot counts also differ in neutral frames. The diagnostic reports a side candidate based on this pattern; verify that a neutral frame arrives before any input and repeat after reconnecting. Which physical direction gives which sign is not known yet.
+- Analog paddles: after the mask, length-prefixed blocks `1A length 08 N 10 V`: slot `N`, value `V` in zigzag encoding, from -100 to +100 (`C8 01` = +100, `C7 01` = -100). The left side's frames carry 4 slots, the right side's frames 2. Slot 0 is the left paddle, slot 1 the right paddle (also in the left side's relayed frames); slots 2 and 3 never moved.
+- Sign: positive means toward the rider's right on both paddles. Left paddle: inward +100, outward -100. Right paddle: inward -100, outward +100. A push ramps through intermediate values to ±100 in about 200 ms, then back to 0, with small bounces (±1 or ±2) at the end: a threshold is needed before acting.
+- The paddles are very sensitive: during one press of the left lower side button, slot 0 also reached -100 because the paddle was brushed while finding the button (the tester's report). Paddle actions should need a deliberate push, for example a high threshold, so that pressing a nearby button does not trigger them.
 - A held control repeats the same state: react to changes, not to each message.
+
+### Power and reconnection
+
+- Turning a side off shows its power bit pressed, then the connection drops about 3.5 s later ("connection timed out"). After waking, the side advertises again, accepts `RideOn` again and works at once.
+
+### Capture
+
+On macOS 13 or later, use **Controller Diagnostics…** in the HandyBar menu and choose Zwift Ride. On an older Mac, compile and run `tools/ride-diagnostic.swift` in Terminal (`swiftc ride-diagnostic.swift -o ride-diagnostic && ./ride-diagnostic`): the same guided test, with explicit side, direction and repeat count for the paddles, a per-step summary of the buttons and paddle movements seen, and a report saved on the Desktop. Both send only the `RideOn` handshake.
 
 ## Zwift Click V2
 
