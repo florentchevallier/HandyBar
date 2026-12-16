@@ -60,6 +60,7 @@ final class StatusMenu: NSObject {
     var onConnectionAction: (() -> Void)?
     var onDiagnostics: (() -> Void)?
     var onControllers: (() -> Void)?
+    var onBatteryHistory: (() -> Void)?
     var onUpdates: (() -> Void)?
     private let onQuit: () -> Void
 
@@ -92,6 +93,9 @@ final class StatusMenu: NSObject {
         let controllers = NSMenuItem(title: "Controllers…", action: #selector(openControllers), keyEquivalent: "")
         controllers.target = self
         menu.addItem(controllers)
+        let history = NSMenuItem(title: "Show Battery History", action: #selector(showBatteryHistory), keyEquivalent: "")
+        history.target = self
+        menu.addItem(history)
         let diagnostics = NSMenuItem(title: "Controller Diagnostics…", action: #selector(openDiagnostics), keyEquivalent: "")
         diagnostics.target = self
         menu.addItem(diagnostics)
@@ -146,6 +150,10 @@ final class StatusMenu: NSObject {
 
     @objc private func openControllers() {
         onControllers?()
+    }
+
+    @objc private func showBatteryHistory() {
+        onBatteryHistory?()
     }
 
     @objc private func openDiagnostics() {

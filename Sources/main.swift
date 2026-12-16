@@ -67,7 +67,7 @@ final class KeySender {
 
     func tap(_ shortcut: Shortcut) {
         // Keep generated keys out of the shortcut recorder and settings controls.
-        if NSApp.isActive, NSApp.keyWindow is ControllerWindow { return }
+        if NSApp.isActive, NSApp.keyWindow is ControllerWindow || NSApp.keyWindow?.sheetParent is ControllerWindow { return }
         let source = CGEventSource(stateID: .hidSystemState)
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: shortcut.code, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: shortcut.code, keyDown: false) else { return }
@@ -166,6 +166,8 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var watchdog: Timer?
     private var connectTimeout: Timer?
     private var battery: Int?
+    private var batteryRecord: BatteryRecord?   // last battery event of the current connection
+    var onBatteryRecord: ((BatteryRecord) -> Void)?
     private var stopping = false
     private var diagnosticsRunning = false
     private var status: ConnectionStatus = .starting {
@@ -472,6 +474,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         connectTimeout?.invalidate()
         idleTimeout.reset()
         resetInput()
+        closeBatteryRecord()    // now: the disconnection itself may only be reported on wake
         if central.state == .poweredOn, central.isScanning { central.stopScan() }
         guard let current = click else {
             say("The Mac is going to sleep: automatic connection paused.")
@@ -494,6 +497,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func stop() {
         guard !stopping else { return }
         stopping = true
+        closeBatteryRecord()
         resetInput()
         connectTimeout?.invalidate()
         watchdog?.invalidate()
@@ -668,6 +672,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func resetController() {
+        closeBatteryRecord()
         idleTimeout.reset()
         lastReportedButtons = .none
         connectTimeout?.invalidate()
@@ -773,9 +778,25 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func updateBattery(_ level: Int) {
         guard level != battery else { return }
+        let event = BatteryEvent.reading(after: battery)
         battery = level
         publishConnection()
         say("Controller battery: \(level) %")
+        guard let id = activeID else { return }
+        let record = BatteryRecord(date: Date(), controller: discovered[id]?.choice.name ?? "Controller", id: id,
+                                   side: rideConnectedSide.map { $0 == .left ? "left" : "right" },
+                                   event: event, level: level)
+        batteryRecord = record
+        onBatteryRecord?(record)
+    }
+
+    /// Adds the end of the connection to the battery history, once, if a level was received.
+    private func closeBatteryRecord() {
+        guard var record = batteryRecord else { return }
+        batteryRecord = nil
+        record.date = Date()
+        record.event = .disconnected
+        onBatteryRecord?(record)
     }
 
     /// Ride: the "RideOn" reply on 00000004, then input frames and battery levels on 00000002.
@@ -829,6 +850,31 @@ statusMenu.onOutput = { enabled in
     bridge.setOutputEnabled(enabled)
     controllerWindow.updateOutput(enabled)
 }
+
+// Battery history (see BatteryLog.swift).
+let batteryLog = BatteryLog.standard
+@discardableResult
+func saveBattery(_ record: BatteryRecord) -> Bool {
+    do {
+        try batteryLog.append(record)
+        return true
+    } catch {
+        say("Could not write the battery history: \(error.localizedDescription)")
+        return false
+    }
+}
+bridge.onBatteryRecord = { record in saveBattery(record) }
+controllerWindow.onBatteryChange = { controller, date in
+    saveBattery(BatteryRecord(date: date, controller: controller.name, id: controller.id, side: nil,
+                              event: .batteryChanged, level: nil))
+}
+statusMenu.onBatteryHistory = {
+    try? batteryLog.createIfNeeded()
+    if !NSWorkspace.shared.open(batteryLog.file) {
+        NSWorkspace.shared.activateFileViewerSelecting([batteryLog.file])
+    }
+}
+
 controllerWindow.onDisconnect = bridge.disconnectManually
 controllerWindow.onConnect = bridge.selectController
 controllerWindow.onEdit = bridge.shortcutsDidChange

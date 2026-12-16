@@ -184,3 +184,15 @@ One section per delivery, newest last. Sections h1 to h9 come before the numbere
 - This is a precaution, not the fix for a rapid battery drop: the drop that started this work (12 % on 2026-12-15) was a wrong reading, since the same Click reported 93 % the next day without a battery change. HandyBar shows the level as the Click sends it.
 - Self-test: the new status, and the choice of the pause reason. The sleep notification and the Bluetooth disconnection are not covered.
 - Checked on the iMac with a Click (2026-12-16): build and self-test (144 checks) pass, the log shows the disconnection within the second the Mac announces sleep, and the Click is asleep when the Mac wakes. Not tested with a Ride.
+
+## Battery history (after build 20)
+- The Click's reported level is not reliable (12 %, then 93 % the next day), so HandyBar now records it to compare it with the real battery life over weeks. The displayed level is unchanged.
+- One CSV file, `~/Library/Application Support/HandyBar/battery-history.csv`, with the columns `date,controller,id,side,event,level`. CSV rather than JSON: a new event only adds a line, and the file opens in a spreadsheet and can be corrected by hand. It is local to the Mac, and so are the Bluetooth identifiers in it.
+- Events: `connected` (first level received after a connection), `level` (the level changed), `disconnected` (last known level) and `battery_changed` (recorded by the user, no level). The disconnection is recorded to count hours of use, not only days. It is written when the Mac announces sleep, since Bluetooth may only report it on wake. A crash leaves a connection without its `disconnected` line.
+- The Ride is recorded too. `side` tells which side is connected, and the level is assumed to be that side's: with the usual connection to the left side, the right side's battery is not known.
+- **New Battery…**, on the battery line of the Controllers window, records a battery change with a date that can be in the past. It is offered for a Click, connected or not, and hidden for the Ride, which is rechargeable. The line is added at the end of the file, so sort by date before plotting. There is no undo: delete the line in the file.
+- The battery line now stays visible for an offline Click ("Battery: —"), and shows a dash when the selected Click is not the connected one. The window is 10 points taller.
+- Controller buttons send no keys while the sheet of the Controllers window is open; otherwise the default arrows would change the date.
+- **Show Battery History** in the menu opens the file with the default application for CSV files.
+- Self-test: event choice, line format, file creation and extension, hand-edited file. The window, the menu entry and the recording during a real connection are not covered.
+- Checked on the iMac with a Click (2026-12-16): connections, disconnections and a past battery change are recorded. First result: 93 %, then 25 % two minutes later (see `docs/protocol.md`). Not tested with a Ride.

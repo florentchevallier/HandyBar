@@ -73,6 +73,9 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private let connect = NSButton(title: "Connect", target: nil, action: nil)
     private let status = NSTextField(labelWithString: "")
     private let battery = NSTextField(labelWithString: "")
+    private let newBattery = NSButton(title: "New Battery…", target: nil, action: nil)
+    private let batteryRow = NSStackView()
+    private var batteryLevel: Int?
     private var shortcutButtons: [ClickGesture: NSButton] = [:]
     private let pressedPlus = NSTextField(labelWithString: "")
     private let pressedMinus = NSTextField(labelWithString: "")
@@ -106,17 +109,20 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
     private var connection: ConnectionStatus = .starting
     private let preferences: ControllerPreferences
     private let swap: Bool
+    private static let clickHeight: CGFloat = 611
 
     var onHoldSettingsChange: (() -> Void)?
     var onDisconnect: (() -> Void)?
     var onConnect: ((UUID) -> Void)?
     var onClose: (() -> Void)?
     var onEdit: ((UUID) -> Void)?
+    /// Records a battery change; returns false when it could not be saved.
+    var onBatteryChange: ((ControllerChoice, Date) -> Bool)?
 
     init(preferences: ControllerPreferences, swap: Bool) {
         self.preferences = preferences
         self.swap = swap
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: 601),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 460, height: ControllerWindow.clickHeight),
                    styleMask: [.titled, .closable], backing: .buffered, defer: false)
         title = "HandyBar Controllers"
         isReleasedWhenClosed = false
@@ -126,6 +132,9 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         devices.action = #selector(selectionChanged)
         connect.target = self
         connect.action = #selector(connectSelected)
+        newBattery.target = self
+        newBattery.action = #selector(recordNewBattery)
+        newBattery.toolTip = "Record a battery change in the battery history."
         commandTab.target = self
         commandTab.action = #selector(assignCommandTab)
         commandTab.isHidden = true
@@ -163,6 +172,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         ])
 
         let picker = NSStackView(views: [devices, connect])
+        batteryRow.setViews([battery, newBattery], in: .leading)
         let preview = clickPreview
         preview.setViews([pressedPlus, pressedMinus], in: .leading)
         preview.spacing = 16
@@ -213,7 +223,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         let disconnectSeparator = NSBox()
         disconnectSeparator.boxType = .separator
         let content = NSStackView(views: [
-            sectionHeading("Device configuration"), picker, status, battery, preview, lastGesture, outputStatus,
+            sectionHeading("Device configuration"), picker, status, batteryRow, preview, lastGesture, outputStatus,
             commandSeparator, sectionHeading("Commands"), holdSettings, chordsEnabled,
             mappings, rideGrid, captureControls, reset,
             disconnectSeparator, sectionHeading("Auto-disconnect"), idleSettings
@@ -259,6 +269,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
             accessibilityHint.widthAnchor.constraint(equalTo: footer.widthAnchor),
             footer.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16),
             devices.widthAnchor.constraint(equalToConstant: 300),
+            battery.widthAnchor.constraint(equalToConstant: 300),    // as devices: New Battery… lines up with Connect
             idleMinutes.widthAnchor.constraint(equalToConstant: 52),
             holdMilliseconds.widthAnchor.constraint(equalToConstant: 54)
         ])
@@ -324,7 +335,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         let width: CGFloat = ride ? 520 : 460
         setContentSize(NSSize(width: width, height: contentRect(forFrameRect: frame).height))
         view.layoutSubtreeIfNeeded()
-        let height = ride ? max(601, view.fittingSize.height) : 601
+        let height = ride ? max(Self.clickHeight, view.fittingSize.height) : Self.clickHeight
         setContentSize(NSSize(width: width, height: height))
         var moved = frame
         moved.origin.y = top - moved.height
@@ -411,9 +422,55 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         self.connection = connection
         refreshConnectionButton()
         status.stringValue = connection.title(controllerName: controllerName)
+        self.batteryLevel = batteryLevel
+        refreshBattery()
+    }
+
+    /// The row stays visible for a Click, even offline, so that a battery change can be recorded.
+    /// The Ride is rechargeable: no button, and a row only while a controller is connected.
+    private func refreshBattery() {
         let title = connection.batteryTitle(level: batteryLevel)
-        battery.stringValue = title ?? ""
-        battery.isHidden = title == nil
+        let clickSelected = selectedController != nil && !selectedIsRide
+        if clickSelected {
+            battery.stringValue = (selectedID == activeID ? title : nil) ?? "Battery: —"
+        } else {
+            battery.stringValue = title ?? ""
+        }
+        newBattery.isHidden = !clickSelected
+        batteryRow.isHidden = !clickSelected && title == nil
+    }
+
+    @objc private func recordNewBattery() {
+        guard let controller = selectedController, !controller.isRide else { return }
+        stopCapture()
+        refreshShortcuts()
+        let now = Date()
+        let picker = NSDatePicker()
+        picker.datePickerStyle = .textFieldAndStepper
+        picker.datePickerElements = [.yearMonthDay, .hourMinute]
+        picker.presentsCalendarOverlay = true
+        picker.dateValue = now
+        picker.maxDate = now
+        picker.setAccessibilityLabel("Date of the battery change")
+        picker.sizeToFit()
+        let alert = NSAlert()
+        alert.messageText = "Record a battery change for \(controller.name)?"
+        alert.informativeText = "Set when you changed the battery. The date is added to the battery history."
+        alert.accessoryView = picker
+        alert.addButton(withTitle: "Record")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: self) { [weak self] response in
+            guard let self = self, response == .alertFirstButtonReturn else { return }
+            guard self.onBatteryChange?(controller, min(picker.dateValue, now)) != true else { return }
+            // Let the first sheet close before showing the error.
+            DispatchQueue.main.async {
+                let failure = NSAlert()
+                failure.alertStyle = .warning
+                failure.messageText = "The battery change could not be saved."
+                failure.informativeText = "HandyBar could not write to the battery history file."
+                failure.beginSheetModal(for: self)
+            }
+        }
     }
 
     @objc private func selectionChanged() {
@@ -523,6 +580,7 @@ final class ControllerWindow: NSWindow, NSWindowDelegate {
         let id = selectedID
         devices.isEnabled = !choices.isEmpty
         refreshConnectionButton()
+        refreshBattery()
         reset.isEnabled = id != nil
         let holdsOn = preferences.holdsEnabled
         let chordsOn = preferences.chordsEnabled

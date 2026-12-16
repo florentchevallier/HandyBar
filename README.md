@@ -38,6 +38,8 @@ Choose a Click and edit its keyboard shortcuts in **Controllers…** from the me
 
 - After 20 minutes without a button change by default, HandyBar disconnects the Click and pauses automatic reconnect. In **Controllers…**, set **Disconnect after** to any whole number from 1 to 1,440 minutes and choose **Apply**. To resume, wake the Click, open **Controllers…**, and click **Connect**. HandyBar also disconnects the controller when the Mac goes to sleep, and does not reconnect by itself on wake: choose **Connect** when you need it.
 
+- HandyBar keeps a battery history for the Click and the Ride in `~/Library/Application Support/HandyBar/battery-history.csv`: one line when the controller connects, when its level changes, and when it disconnects. Choose **Show Battery History** in the menu to open it. The file stays on your Mac. After changing the Click's battery, choose **New Battery…** in **Controllers…** and set the date. Levels are written as the controller sends them, and the Click's are not always right.
+
 - Use **Keyboard Output: On/Off** in the menu bar to send shortcuts to the frontmost app or pause keyboard output. HandyBar remembers your choice and stays connected while output is off.
 - In **Controllers…**, watch the two button states and the last recognized gesture and shortcut. The focused settings window previews gestures without injecting keys into its controls.
 - Each Click has six shortcut slots: tap and hold for each button, plus tap and hold for both together. By default "+" tap sends Up and "−" tap sends Down (`--swap` reverses the defaults). Both-button gestures start unassigned.

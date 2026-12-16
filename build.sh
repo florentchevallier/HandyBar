@@ -20,6 +20,7 @@ compile_slice() {
     Sources/ClickProtocol.swift Sources/RideProtocol.swift Sources/ClickGestures.swift Sources/SelfTest.swift Sources/StatusMenu.swift \
     Sources/DiagnosticProtocol.swift Sources/ControllerDiagnostics.swift \
     Sources/Shortcuts.swift Sources/ControllerWindow.swift Sources/PreferencesMigration.swift \
+    Sources/BatteryLog.swift \
     Sources/Updater.swift Sources/main.swift \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Sources/Info.plist "$@"
 }

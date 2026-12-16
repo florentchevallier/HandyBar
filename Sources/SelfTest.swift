@@ -189,6 +189,32 @@ func runSelfTest() -> Int32 {
     idle.reset()
     check(!idle.hasExpired(at: 2000, afterMinutes: 20), "disconnect disarms the timeout")
 
+    // Battery history (a temporary file, removed afterwards)
+    check(BatteryEvent.reading(after: nil) == .connected && BatteryEvent.reading(after: 93) == .level,
+          "first battery level marks the connection, the next ones a change")
+    let batteryID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    let berlinWinter = TimeZone(secondsFromGMT: 3600)!
+    let reading = BatteryRecord(date: Date(timeIntervalSince1970: 1_797_418_289), controller: "Zwift Click", id: batteryID,
+                                side: nil, event: .connected, level: 93)
+    check(reading.csvLine(timeZone: berlinWinter) == "2026-12-16T11:51:29+01:00,Zwift Click,\(batteryID.uuidString),,connected,93",
+          "battery history line of a Click")
+    let change = BatteryRecord(date: reading.date, controller: "Click, \"spare\"", id: batteryID, side: "left",
+                               event: .batteryChanged, level: nil)
+    check(change.csvLine(timeZone: berlinWinter) ==
+          "2026-12-16T11:51:29+01:00,\"Click, \"\"spare\"\"\",\(batteryID.uuidString),left,battery_changed,",
+          "battery history escapes names and leaves a missing level empty")
+    let historyFolder = FileManager.default.temporaryDirectory.appendingPathComponent("HandyBar.SelfTest.\(UUID().uuidString)")
+    let history = BatteryLog(file: historyFolder.appendingPathComponent("battery-history.csv"))
+    let historyLines = { (try? String(contentsOf: history.file, encoding: .utf8))?.components(separatedBy: "\n") ?? [] }
+    try? history.append(reading)
+    try? history.append(change)
+    check(historyLines() == [BatteryRecord.header, reading.csvLine(), change.csvLine(), ""],
+          "battery history is created with one header, then extended")
+    try? Data("edited by hand".utf8).write(to: history.file)
+    try? history.append(reading)
+    check(historyLines() == ["edited by hand", reading.csvLine(), ""], "battery history keeps a hand-edited last line apart")
+    try? FileManager.default.removeItem(at: historyFolder)
+
     // Timed gestures and exclusivity
     var t = ClickGestureTracker()
     check(t.update(.plus, at: 0) == nil && t.advance(to: 1) == nil, "wake-up press is ignored")
