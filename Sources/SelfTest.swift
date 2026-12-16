@@ -170,6 +170,12 @@ func runSelfTest() -> Int32 {
     check(ConnectionStatus.connected.connectionActionTitle == "Disconnect", "connected controller offers Disconnect")
     check(ConnectionStatus.manual.connectionActionTitle == "Connect" && ConnectionStatus.manual.allowsConnectionAction, "manual disconnect offers Connect")
     check(ConnectionStatus.idle.allowsConnectionAction, "inactivity disconnect offers Connect")
+    check(ConnectionStatus.sleep.connectionActionTitle == "Connect" && ConnectionStatus.sleep.allowsConnectionAction, "sleep disconnect offers Connect")
+    check(ConnectionStatus.sleep.batteryTitle(level: 90) == nil, "battery row is hidden after a sleep disconnect")
+    check(ConnectionStatus.pauseReasonForSleep(current: nil, hasSavedController: true) == .sleep, "Mac sleep pauses the connection")
+    check(ConnectionStatus.pauseReasonForSleep(current: .manual, hasSavedController: true) == .manual &&
+          ConnectionStatus.pauseReasonForSleep(current: .idle, hasSavedController: true) == .idle, "Mac sleep keeps an earlier pause reason")
+    check(ConnectionStatus.pauseReasonForSleep(current: nil, hasSavedController: false) == nil, "Mac sleep pauses nothing without a saved controller")
     check(!ConnectionStatus.connecting.allowsConnectionAction && !ConnectionStatus.disconnecting.allowsConnectionAction, "connection actions wait for a Bluetooth transition")
 
     var idle = ControllerIdleTimeout()

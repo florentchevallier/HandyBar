@@ -6,6 +6,7 @@ enum ConnectionStatus: String {
     case choose = "Choose a controller in Controllers…"
     case idle = "Disconnected · Inactivity"
     case manual = "Disconnected · Manually"
+    case sleep = "Disconnected · Mac sleep"
     case disconnecting = "Disconnecting…"
     case diagnostics = "Controller diagnostics running"
     case connecting = "Connecting…"
@@ -17,9 +18,15 @@ enum ConnectionStatus: String {
 
     var allowsConnectionAction: Bool {
         switch self {
-        case .scanning, .choose, .idle, .manual, .connected: return true
+        case .scanning, .choose, .idle, .manual, .sleep, .connected: return true
         default: return false
         }
+    }
+
+    /// Pause reason once the Mac goes to sleep: an existing pause keeps its reason, and without a saved
+    /// controller there is nothing to pause (HandyBar never connects by itself in that case).
+    static func pauseReasonForSleep(current: ConnectionStatus?, hasSavedController: Bool) -> ConnectionStatus? {
+        current ?? (hasSavedController ? .sleep : nil)
     }
 
     var connectionActionTitle: String {

@@ -211,6 +211,8 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 self.pauseConnection(reason: .idle)
             }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(macWillSleep), name: NSWorkspace.willSleepNotification, object: nil)
     }
 
     private func receiveButtons(_ buttons: HeldButtons) {
@@ -455,6 +457,38 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             say("Disconnecting the controller manually.")
         }
         central.cancelPeripheralConnection(current)
+    }
+
+    /// Let the controller sleep along with the Mac. Nothing reconnects on wake: the user chooses Connect.
+    @objc private func macWillSleep(_ notification: Notification) {
+        guard !stopping, !diagnosticsRunning else { return }
+        let reason = ConnectionStatus.pauseReasonForSleep(current: pauseReason,
+                                                          hasSavedController: preferences.preferred != nil)
+        guard reason != pauseReason else { return }
+        pauseReason = reason
+        queuedSelection = nil
+        rideFallback?.invalidate()
+        rideFallback = nil
+        connectTimeout?.invalidate()
+        idleTimeout.reset()
+        resetInput()
+        if central.state == .poweredOn, central.isScanning { central.stopScan() }
+        guard let current = click else {
+            say("The Mac is going to sleep: automatic connection paused.")
+            scan()      // shows the pause; only an open picker keeps looking for controllers
+            return
+        }
+        say("The Mac is going to sleep: disconnecting the controller.")
+        status = .disconnecting
+        if !switching {
+            switching = true
+            central.cancelPeripheralConnection(current)
+        }
+        // macOS waits for this method before sleeping: leave the disconnection up to one second to go out.
+        let deadline = Date(timeIntervalSinceNow: 1)
+        while click != nil, Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
     }
 
     func stop() {

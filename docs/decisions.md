@@ -174,3 +174,13 @@ One section per delivery, newest last. Sections h1 to h9 come before the numbere
 - Build 20 showed the Ride's grid with its column titles but no boxes: an `NSBox` takes no size from its content, so the grid gave each box a zero size and the window did not grow. Each box now has a fixed size (72 × 62 points) with its content pinned inside.
 - An offline Ride was listed under the last saved controller name ("Zwift Click · Offline") when it became the preferred controller without being in range. It is now always listed as "Zwift Ride". The self-test covers this case.
 - Seen on the iMac with the Ride set as preferred controller by hand (`defaults write … preferredController`), before any test with a Ride. Not compiled in Claude's environment.
+
+## Disconnect before the Mac sleeps (after build 20)
+- HandyBar disconnects the controller, or stops looking for it, when macOS announces sleep (`NSWorkspace.willSleepNotification`). Turning only the display off changes nothing. The menu then shows "Disconnected · Mac sleep".
+- Reason: the inactivity timeout uses `systemUptime`, which stops while the Mac sleeps. A Mac put to sleep before the timeout could leave the controller connected, and awake, until the next wake.
+- No automatic reconnect on wake. A Mac is rarely woken to use the controller at once, and reconnecting a controller that is still awake would drain its battery for nothing. As after an inactivity disconnect, the user chooses Connect.
+- A manual or inactivity pause keeps its own label through sleep. Without a saved controller nothing is paused, since HandyBar never connects by itself then. The diagnostics window manages its own connection and is not covered.
+- macOS waits for the notification handler, which gives the disconnection up to one second to go out.
+- This is a precaution, not the fix for a rapid battery drop: the drop that started this work (12 % on 2026-12-15) was a wrong reading, since the same Click reported 93 % the next day without a battery change. HandyBar shows the level as the Click sends it.
+- Self-test: the new status, and the choice of the pause reason. The sleep notification and the Bluetooth disconnection are not covered.
+- Checked on the iMac with a Click (2026-12-16): build and self-test (144 checks) pass, the log shows the disconnection within the second the Mac announces sleep, and the Click is asleep when the Mac wakes. Not tested with a Ride.

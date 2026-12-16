@@ -17,7 +17,8 @@ Tested: hardware A.0, firmware 1.1.0. **Supported by HandyBar.**
   - `00000005`, `00000006`: nothing seen.
 - Handshake: write the ASCII text `RideOn` (`52 69 64 65 4F 6E`) to `00000003`. The Click stays silent until then.
 - Button message: `37 08 a 10 b`. Field 1 (`a`) is the "+" button, field 2 (`b`) the "−" button: 1 at rest, 0 while pressed. Swift Click decodes a missing field as 0 (pressed, the protobuf default); we have always seen both fields. A burst of about 10 messages, about 100 ms apart, follows each change; the state is repeated while a button is held.
-- Battery: `19 10 xx`, level in %, about every 5 s.
+- Battery: `19 10 xx`, level in %, about every 5 s. The level is not reliable: the same Click reported 12 % on 2026-12-15 and 93 % the next day, without a battery change. One low reading does not mean an empty battery.
+- Sleep: once disconnected and left alone, the Click goes to sleep by itself and can no longer be reached until a button is pressed (seen in regular use; the delay was not measured).
 - Caution: the Zwift Hub trainer exposes the same Zwift service. Connecting to it as if it were a controller takes the control away from the trainer app, so HandyBar only accepts names starting with "Zwift Click".
 
 ## Zwift Ride
